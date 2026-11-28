@@ -55,7 +55,14 @@ export class DecorField {
         );
         object.userData.decorId = item.id;
         object.traverse((child) => { child.userData.decorId = item.id; });
-        visual = { object, phase: item.x + item.z, sways: item.kind === 'plant' || item.kind === 'anubias' };
+        const definition = DECOR_DEFINITIONS[item.kind];
+        const renderOrder = definition.layer === 'foreground' ? 5 : definition.layer === 'background' ? 3 : 4;
+        object.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            (child as THREE.Mesh).renderOrder = renderOrder;
+          }
+        });
+        visual = { object, phase: item.x + item.z, sways: item.kind === 'plant' || item.kind === 'anubias' || item.kind === 'fern' || item.kind === 'anubias-gold' };
         this.visuals.set(item.id, visual);
         this.group.add(object);
       }
@@ -128,7 +135,12 @@ export class DecorField {
     if (this.reducedMotion) return;
     for (const visual of this.visuals.values()) {
       if (visual.sways) {
-        visual.object.rotation.z = Math.sin(elapsedSeconds * 0.7 + visual.phase) * 0.022;
+        const kind = visual.object.userData.decorKind as DecorKind;
+        const definition = DECOR_DEFINITIONS[kind];
+        const layerFactor = definition.layer === 'background' ? 1.2 : definition.layer === 'midground' ? 1.0 : 0.7;
+        const heightFactor = definition.height / 1.0;
+        visual.object.rotation.z = Math.sin(elapsedSeconds * 0.7 + visual.phase) * 0.022 * layerFactor * heightFactor;
+        visual.object.rotation.x = Math.sin(elapsedSeconds * 0.5 + visual.phase * 1.3) * 0.008 * layerFactor;
       }
     }
   }

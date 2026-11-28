@@ -123,7 +123,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
 
 export const INITIAL_SPECIES: FishSpeciesId[] = ['guppy', 'zebra-danio', 'neon-tetra'];
 
-export type DecorKind = 'rock' | 'driftwood' | 'plant' | 'stone-cave' | 'anubias';
+export type DecorKind = 'rock' | 'driftwood' | 'plant' | 'stone-cave' | 'anubias' | 'moss-rock' | 'branch-arch' | 'fern' | 'anubias-gold' | 'river-stone';
 
 export interface DecorDefinition {
   name: string;
@@ -132,17 +132,125 @@ export interface DecorDefinition {
   height: number;
   color: string;
   unlockHint: string;
+  layer?: 'foreground' | 'midground' | 'background';
 }
 
 export const DECOR_DEFINITIONS: Record<DecorKind, DecorDefinition> = {
-  rock: { name: '溪石', width: 0.85, depth: 0.7, height: 0.55, color: '#5e6257', unlockHint: '初始素材' },
-  driftwood: { name: '沉木', width: 1.35, depth: 0.42, height: 0.9, color: '#5d4935', unlockHint: '第一条鱼进入亚成鱼' },
-  plant: { name: '水草', width: 0.5, depth: 0.45, height: 1.15, color: '#5f8250', unlockHint: '初始素材' },
-  'stone-cave': { name: '石洞', width: 1.1, depth: 0.75, height: 0.7, color: '#696d60', unlockHint: '养出第一条成鱼' },
-  anubias: { name: '水榕', width: 0.65, depth: 0.5, height: 0.8, color: '#557548', unlockHint: '发现 4 种鱼' },
+  rock: { name: '溪石', width: 0.85, depth: 0.7, height: 0.55, color: '#5e6257', unlockHint: '初始素材', layer: 'midground' },
+  driftwood: { name: '沉木', width: 1.35, depth: 0.42, height: 0.9, color: '#5d4935', unlockHint: '第一条鱼进入亚成鱼', layer: 'midground' },
+  plant: { name: '水草', width: 0.5, depth: 0.45, height: 1.15, color: '#5f8250', unlockHint: '初始素材', layer: 'background' },
+  'stone-cave': { name: '石洞', width: 1.1, depth: 0.75, height: 0.7, color: '#696d60', unlockHint: '养出第一条成鱼', layer: 'midground' },
+  anubias: { name: '水榕', width: 0.65, depth: 0.5, height: 0.8, color: '#557548', unlockHint: '发现 4 种鱼', layer: 'midground' },
+  'moss-rock': { name: '苔石', width: 0.72, depth: 0.56, height: 0.62, color: '#6b7065', unlockHint: '养出 3 条成鱼', layer: 'foreground' },
+  'branch-arch': { name: '沉木拱门', width: 1.2, depth: 0.6, height: 1.1, color: '#5d4935', unlockHint: '发现 5 种鱼', layer: 'midground' },
+  fern: { name: '水蕨', width: 0.7, depth: 0.6, height: 1.3, color: '#5f8250', unlockHint: '养出 5 条成鱼', layer: 'background' },
+  'anubias-gold': { name: '金纹水榕', width: 0.55, depth: 0.45, height: 0.72, color: '#7a8a50', unlockHint: '发现 6 种鱼', layer: 'foreground' },
+  'river-stone': { name: '扁河石', width: 0.78, depth: 0.52, height: 0.24, color: '#8a8578', unlockHint: '养出 2 条成鱼', layer: 'foreground' },
 };
 
 export const INITIAL_DECOR_KINDS: DecorKind[] = ['rock', 'plant'];
+
+export type SubstrateKind = 'sand' | 'gravel' | 'soil';
+
+export interface SubstrateDefinition {
+  name: string;
+  color: string;
+  gravelColor: string;
+}
+
+export const SUBSTRATE_DEFINITIONS: Record<SubstrateKind, SubstrateDefinition> = {
+  sand: { name: '河砂', color: '#d4c9a8', gravelColor: '#807965' },
+  gravel: { name: '黑砂', color: '#3a3a3a', gravelColor: '#2a2a2a' },
+  soil: { name: '营养泥', color: '#5c4a3a', gravelColor: '#4a3a2a' },
+};
+
+export const INITIAL_SUBSTRATE: SubstrateKind = 'sand';
+
+export const TANK_DECOR_LIMITS: Record<TankId, number> = {
+  'nano-20': 12,
+  'standard-30': 18,
+  'gallery-60': 24,
+};
+
+export interface AquascapeTemplate {
+  id: string;
+  name: string;
+  description: string;
+  decor: Array<Omit<DecorPlacementState, 'id'>>;
+  substrate: SubstrateKind;
+}
+
+export const AQUASCAPE_TEMPLATES: AquascapeTemplate[] = [
+  {
+    id: 'forest-stream',
+    name: '林间溪流',
+    description: '沉木与苔石构成自然河岸，水草在后景摇曳。',
+    substrate: 'sand',
+    decor: [
+      { kind: 'driftwood', x: 0, z: -0.5, rotation: 0.3 },
+      { kind: 'moss-rock', x: -1.2, z: -0.3, rotation: 0 },
+      { kind: 'moss-rock', x: 1.1, z: -0.4, rotation: 1.2 },
+      { kind: 'plant', x: -1.8, z: -0.8, rotation: 0 },
+      { kind: 'plant', x: -1.4, z: -0.9, rotation: 0 },
+      { kind: 'plant', x: 1.6, z: -0.7, rotation: 0 },
+      { kind: 'plant', x: 2.0, z: -0.8, rotation: 0 },
+      { kind: 'river-stone', x: -0.5, z: 0.2, rotation: 0.5 },
+      { kind: 'river-stone', x: 0.6, z: 0.3, rotation: 1.1 },
+    ],
+  },
+  {
+    id: 'rock-valley',
+    name: '岩谷静水',
+    description: '溪石堆叠成山谷，石洞提供庇护，水榕点缀其间。',
+    substrate: 'gravel',
+    decor: [
+      { kind: 'rock', x: -1.5, z: -0.4, rotation: 0.2 },
+      { kind: 'rock', x: -1.2, z: -0.6, rotation: 1.5 },
+      { kind: 'rock', x: 1.4, z: -0.5, rotation: 0.8 },
+      { kind: 'rock', x: 1.7, z: -0.3, rotation: 2.1 },
+      { kind: 'stone-cave', x: 0, z: -0.7, rotation: 0 },
+      { kind: 'anubias', x: -0.8, z: -0.2, rotation: 0 },
+      { kind: 'anubias', x: 0.9, z: -0.3, rotation: 0.4 },
+      { kind: 'river-stone', x: -0.3, z: 0.4, rotation: 0.7 },
+      { kind: 'river-stone', x: 0.4, z: 0.5, rotation: 1.3 },
+    ],
+  },
+  {
+    id: 'grass-meadow',
+    name: '草坪游境',
+    description: '水草与水蕨形成绿色草原，扁河石铺就小径。',
+    substrate: 'soil',
+    decor: [
+      { kind: 'plant', x: -2.0, z: -0.9, rotation: 0 },
+      { kind: 'plant', x: -1.5, z: -1.0, rotation: 0 },
+      { kind: 'plant', x: -1.0, z: -0.8, rotation: 0 },
+      { kind: 'fern', x: 0, z: -0.9, rotation: 0 },
+      { kind: 'plant', x: 1.0, z: -0.8, rotation: 0 },
+      { kind: 'plant', x: 1.5, z: -1.0, rotation: 0 },
+      { kind: 'plant', x: 2.0, z: -0.9, rotation: 0 },
+      { kind: 'river-stone', x: -0.6, z: 0.3, rotation: 0.4 },
+      { kind: 'river-stone', x: 0, z: 0.5, rotation: 0.9 },
+      { kind: 'river-stone', x: 0.6, z: 0.3, rotation: 1.5 },
+    ],
+  },
+  {
+    id: 'moss-island',
+    name: '苔藓小岛',
+    description: '苔石与金纹水榕构成前景岛屿，沉木拱门框住视线。',
+    substrate: 'sand',
+    decor: [
+      { kind: 'moss-rock', x: -1.0, z: 0.2, rotation: 0 },
+      { kind: 'moss-rock', x: -0.6, z: 0.4, rotation: 0.8 },
+      { kind: 'moss-rock', x: 0.8, z: 0.3, rotation: 1.5 },
+      { kind: 'moss-rock', x: 1.2, z: 0.5, rotation: 2.2 },
+      { kind: 'anubias-gold', x: -0.8, z: 0.0, rotation: 0 },
+      { kind: 'anubias-gold', x: 1.0, z: 0.1, rotation: 0.5 },
+      { kind: 'branch-arch', x: 0, z: -0.6, rotation: 0 },
+      { kind: 'plant', x: -1.8, z: -0.8, rotation: 0 },
+      { kind: 'plant', x: 1.8, z: -0.8, rotation: 0 },
+    ],
+  },
+];
 export const MAX_PHOTOS = 8;
 export const MAX_PHOTO_IMAGE_LENGTH = 260_000;
 

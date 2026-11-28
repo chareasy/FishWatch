@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AquariumAssets } from '../assets/AquariumAssets';
-import type { TankDefinition } from '../game/config';
+import type { SubstrateKind, TankDefinition } from '../game/config';
+import { SUBSTRATE_DEFINITIONS } from '../game/config';
 import { createSeededRandom } from '../utils/random';
 import { disposeObject3D } from '../utils/dispose';
 
@@ -49,6 +50,9 @@ export class AquariumWorld {
   private reducedMotion = false;
   private daylight = 1;
   private waterQuality = 100;
+  private substrate: SubstrateKind = 'sand';
+  private substrateMesh: THREE.Mesh | null = null;
+  private gravelMesh: THREE.InstancedMesh | null = null;
 
   constructor(
     private readonly tank: TankDefinition,
@@ -111,6 +115,25 @@ export class AquariumWorld {
   setWaterQuality(quality: number): void {
     this.waterQuality = THREE.MathUtils.clamp(quality, 0, 100);
     this.updateWaterAppearance();
+  }
+
+  setSubstrate(kind: SubstrateKind): void {
+    if (this.substrate === kind) return;
+    this.substrate = kind;
+    const substrateDef = SUBSTRATE_DEFINITIONS[kind];
+    if (this.substrateMesh) {
+      const material = this.substrateMesh.material as THREE.MeshStandardMaterial;
+      material.color.set(substrateDef.color);
+    }
+    if (this.gravelMesh) {
+      const gravelColors = [substrateDef.gravelColor, '#a19374', '#5e6256', '#b2a282', '#706d5d'];
+      const color = new THREE.Color();
+      for (let index = 0; index < this.gravelMesh.count; index += 1) {
+        color.set(gravelColors[index % gravelColors.length]);
+        this.gravelMesh.setColorAt(index, color);
+      }
+      this.gravelMesh.instanceColor!.needsUpdate = true;
+    }
   }
 
   private updateWaterAppearance(): void {
@@ -266,13 +289,19 @@ export class AquariumWorld {
 
   private createSubstrate(): THREE.Group {
     const substrate = new THREE.Group();
+    const substrateDef = SUBSTRATE_DEFINITIONS[this.substrate];
+    const baseMaterial = new THREE.MeshStandardMaterial({
+      color: substrateDef.color, roughness: 0.95, metalness: 0.05,
+    });
+    this.ownedMaterials.push(baseMaterial);
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(this.tank.width - 0.12, 0.13, this.tank.depth - 0.12),
-      this.assets.substrate,
+      baseMaterial,
     );
     base.position.y = 0.055;
     base.receiveShadow = true;
     substrate.add(base);
+    this.substrateMesh = base;
 
     const geometry = new THREE.PlaneGeometry(
       this.tank.width - 0.14,
@@ -286,7 +315,11 @@ export class AquariumWorld {
       positions.setZ(index, random() * 0.035);
     }
     geometry.computeVertexNormals();
-    const sand = new THREE.Mesh(geometry, this.assets.substrate);
+    const sandMaterial = new THREE.MeshStandardMaterial({
+      color: substrateDef.color, roughness: 0.92, metalness: 0.02,
+    });
+    this.ownedMaterials.push(sandMaterial);
+    const sand = new THREE.Mesh(geometry, sandMaterial);
     sand.rotation.x = -Math.PI / 2;
     sand.position.y = 0.135;
     sand.receiveShadow = true;
@@ -297,7 +330,8 @@ export class AquariumWorld {
   private createGravel(): THREE.InstancedMesh {
     const random = createSeededRandom(822);
     const geometry = new THREE.IcosahedronGeometry(1, 0);
-    const colors = ['#807965', '#a19374', '#5e6256', '#b2a282', '#706d5d'];
+    const substrateDef = SUBSTRATE_DEFINITIONS[this.substrate];
+    const gravelColors = [substrateDef.gravelColor, '#a19374', '#5e6256', '#b2a282', '#706d5d'];
     const gravel = new THREE.InstancedMesh(geometry, this.assets.rock, 180);
     for (let index = 0; index < gravel.count; index += 1) {
       const scale = 0.025 + random() * 0.055;
@@ -310,9 +344,10 @@ export class AquariumWorld {
       this.transform.scale.set(scale * (1 + random()), scale * 0.65, scale);
       this.transform.updateMatrix();
       gravel.setMatrixAt(index, this.transform.matrix);
-      gravel.setColorAt(index, new THREE.Color(colors[Math.floor(random() * colors.length)]));
+      gravel.setColorAt(index, new THREE.Color(gravelColors[Math.floor(random() * gravelColors.length)]));
     }
     gravel.receiveShadow = true;
+    this.gravelMesh = gravel;
     return gravel;
   }
 

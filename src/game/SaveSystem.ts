@@ -1,5 +1,5 @@
-import { DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR_KINDS, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, TANKS } from './config';
-import type { DecorKind, FishSpeciesId, TankId } from './config';
+import { DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR_KINDS, INITIAL_SUBSTRATE, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, SUBSTRATE_DEFINITIONS, TANKS, TANK_DECOR_LIMITS } from './config';
+import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from './config';
 import type {
   AquariumPhoto,
   CollectionEvent,
@@ -32,6 +32,7 @@ interface LegacyTankSaveData {
   fish: LegacyFishState[];
   food: FoodPelletState[];
   decor: DecorPlacementState[];
+  substrate?: SubstrateKind;
   waterQuality: number;
   elapsedSeconds: number;
   feedCooldown: number;
@@ -86,7 +87,7 @@ export class SaveSystem {
 
 function emptyTank(): LegacyTankSaveData {
   return {
-    fish: [], food: [], decor: [], waterQuality: 100, elapsedSeconds: 0,
+    fish: [], food: [], decor: [], substrate: INITIAL_SUBSTRATE, waterQuality: 100, elapsedSeconds: 0,
     feedCooldown: 0, filterCooldown: 0, waterChangeCooldown: 0,
   };
 }
@@ -101,6 +102,7 @@ function migrateLegacySave(save: LegacySaveData): LegacyV2SaveData {
     fish: save.fish,
     food: save.food,
     decor: save.decor,
+    substrate: INITIAL_SUBSTRATE,
     waterQuality: save.waterQuality,
     elapsedSeconds: save.elapsedSeconds,
     feedCooldown: save.feedCooldown,
@@ -217,6 +219,10 @@ function isDecorKind(value: unknown): value is DecorKind {
   return typeof value === 'string' && value in DECOR_DEFINITIONS;
 }
 
+function isSubstrateKind(value: unknown): value is SubstrateKind {
+  return typeof value === 'string' && value in SUBSTRATE_DEFINITIONS;
+}
+
 function isStage(value: unknown): value is GrowthStage {
   return typeof value === 'string' && STAGES.includes(value as GrowthStage);
 }
@@ -309,7 +315,8 @@ function isTankSave(value: unknown, tankId: TankId): value is TankSaveData {
   return isRecord(value) &&
     Array.isArray(value.fish) && value.fish.length <= TANKS[tankId].maxFish && value.fish.every(isFish) &&
     Array.isArray(value.food) && value.food.length <= 24 && value.food.every(isFood) &&
-    Array.isArray(value.decor) && value.decor.length <= 18 && value.decor.every(isDecor) &&
+    Array.isArray(value.decor) && value.decor.length <= TANK_DECOR_LIMITS[tankId] && value.decor.every(isDecor) &&
+    isSubstrateKind(value.substrate) &&
     isNumber(value.waterQuality) && value.waterQuality >= 0 && value.waterQuality <= 100 &&
     isNumber(value.elapsedSeconds) && value.elapsedSeconds >= 0 &&
     isNumber(value.feedCooldown) && value.feedCooldown >= 0 &&
@@ -321,7 +328,8 @@ function isLegacyTankSave(value: unknown, tankId: TankId): value is LegacyTankSa
   return isRecord(value) &&
     Array.isArray(value.fish) && value.fish.length <= TANKS[tankId].maxFish && value.fish.every(isLegacyFish) &&
     Array.isArray(value.food) && value.food.length <= 24 && value.food.every(isFood) &&
-    Array.isArray(value.decor) && value.decor.length <= 18 && value.decor.every(isLegacyDecor) &&
+    Array.isArray(value.decor) && value.decor.length <= TANK_DECOR_LIMITS[tankId] && value.decor.every(isLegacyDecor) &&
+    (value.substrate === undefined || isSubstrateKind(value.substrate)) &&
     isNumber(value.waterQuality) && value.waterQuality >= 0 && value.waterQuality <= 100 &&
     isNumber(value.elapsedSeconds) && value.elapsedSeconds >= 0 &&
     isNumber(value.feedCooldown) && value.feedCooldown >= 0 &&
@@ -354,7 +362,7 @@ function isLegacySaveData(value: unknown): value is LegacySaveData {
     isTankId(value.activeTankId) &&
     Array.isArray(value.fish) && value.fish.length === 3 && value.fish.every(isLegacyFish) &&
     Array.isArray(value.food) && value.food.length <= 24 && value.food.every(isFood) &&
-    Array.isArray(value.decor) && value.decor.length <= 18 && value.decor.every(isLegacyDecor) &&
+    Array.isArray(value.decor) && value.decor.length <= TANK_DECOR_LIMITS[value.activeTankId] && value.decor.every(isLegacyDecor) &&
     isNumber(value.waterQuality) && value.waterQuality >= 0 && value.waterQuality <= 100 &&
     isNumber(value.elapsedSeconds) && value.elapsedSeconds >= 0 &&
     isNumber(value.feedCooldown) && value.feedCooldown >= 0 &&

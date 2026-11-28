@@ -1,5 +1,5 @@
-import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, TANKS } from '../game/config';
-import type { DecorKind, FishSpeciesId, TankId } from '../game/config';
+import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, SUBSTRATE_DEFINITIONS, TANKS, TANK_DECOR_LIMITS } from '../game/config';
+import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from '../game/config';
 import { GROWTH_STAGE_LABELS, growthProgressFor, growthStageFor } from '../game/GameState';
 import { getDayNightState } from '../game/DayNightCycle';
 import type { CollectionEvent, CollectionTab, GameIntent, GameSnapshot } from '../game/types';
@@ -70,6 +70,15 @@ export class Hud {
   private readonly closeDecorButton = this.getElement<HTMLButtonElement>('#close-decor');
   private readonly rotateButton = this.getElement<HTMLButtonElement>('#rotate-decor');
   private readonly removeButton = this.getElement<HTMLButtonElement>('#remove-decor');
+  private readonly undoButton = this.getElement<HTMLButtonElement>('#undo-decor');
+  private readonly redoButton = this.getElement<HTMLButtonElement>('#redo-decor');
+  private readonly substrateOptions = this.getElement('#substrate-options');
+  private readonly capacityHint = this.getElement('#capacity-hint');
+  private readonly templateOptions = this.getElement('#template-options');
+  private readonly clearDecorButton = this.getElement<HTMLButtonElement>('#clear-decor');
+  private readonly substrateButtons = new Map<SubstrateKind, HTMLButtonElement>();
+  private readonly layoutSaveButtons: HTMLButtonElement[] = [];
+  private readonly layoutLoadButtons: HTMLButtonElement[] = [];
   private readonly feedback = this.getElement('#feedback-toast');
   private readonly manageButton = this.getElement<HTMLButtonElement>('#manage-tank');
   private readonly managementDialog = this.getElement<HTMLDialogElement>('#management-dialog');
@@ -135,6 +144,9 @@ export class Hud {
     this.decorSelect.addEventListener('change', this.onDecorSelect);
     this.rotateButton.addEventListener('click', this.onRotateDecor);
     this.removeButton.addEventListener('click', this.onRemoveDecor);
+    this.undoButton.addEventListener('click', this.onUndoDecor);
+    this.redoButton.addEventListener('click', this.onRedoDecor);
+    this.clearDecorButton.addEventListener('click', this.onClearDecor);
     this.manageButton.addEventListener('click', this.onToggleManagement);
     this.closeManagementButton.addEventListener('click', this.onCloseManagement);
     this.managementDialog.addEventListener('close', this.onManagementDialogClose);
@@ -155,6 +167,9 @@ export class Hud {
     this.createTankOptions();
     this.createFishOptions();
     this.createDecorTools();
+    this.createSubstrateOptions();
+    this.createTemplateOptions();
+    this.createLayoutButtons();
   }
 
   setReady(): void {
@@ -202,6 +217,23 @@ export class Hud {
       : snapshot.lastSavedAt
         ? `已存档 · ${this.formatSaveTime(snapshot.lastSavedAt)}`
         : '自动存档已开启';
+    this.updateSubstrate(snapshot.substrate);
+    this.updateCapacityHint(snapshot);
+  }
+
+  private updateSubstrate(substrate: SubstrateKind): void {
+    for (const [kind, button] of this.substrateButtons) {
+      button.setAttribute('aria-pressed', String(kind === substrate));
+    }
+  }
+
+  private updateCapacityHint(snapshot: Readonly<GameSnapshot>): void {
+    const tank = TANKS[snapshot.activeTankId];
+    const decorLimit = TANK_DECOR_LIMITS[snapshot.activeTankId];
+    const decorCount = snapshot.decor.length;
+    const fishCount = snapshot.fish.length;
+    const fishLimit = tank.maxFish;
+    this.capacityHint.textContent = `造景 ${decorCount}/${decorLimit} · 鱼儿 ${fishCount}/${fishLimit}`;
   }
 
   setMuted(muted: boolean): void {
@@ -224,6 +256,8 @@ export class Hud {
     this.decorToggle.setAttribute('aria-pressed', String(open));
     this.rotateButton.disabled = !selectedId;
     this.removeButton.disabled = !selectedId;
+    this.undoButton.disabled = false;
+    this.redoButton.disabled = false;
     this.decorSelect.value = selectedId ?? '';
     for (const button of this.decorTools) {
       button.setAttribute('aria-pressed', String(button.dataset.decorKind === tool));
@@ -354,6 +388,9 @@ export class Hud {
     this.decorSelect.removeEventListener('change', this.onDecorSelect);
     this.rotateButton.removeEventListener('click', this.onRotateDecor);
     this.removeButton.removeEventListener('click', this.onRemoveDecor);
+    this.undoButton.removeEventListener('click', this.onUndoDecor);
+    this.redoButton.removeEventListener('click', this.onRedoDecor);
+    this.clearDecorButton.removeEventListener('click', this.onClearDecor);
     this.manageButton.removeEventListener('click', this.onToggleManagement);
     this.closeManagementButton.removeEventListener('click', this.onCloseManagement);
     this.managementDialog.removeEventListener('close', this.onManagementDialogClose);
@@ -427,6 +464,51 @@ export class Hud {
       button.addEventListener('click', this.onDecorTool);
       this.decorTools.push(button);
       this.decorToolsContainer.append(button);
+    }
+  }
+
+  private createSubstrateOptions(): void {
+    for (const [kind, definition] of Object.entries(SUBSTRATE_DEFINITIONS) as Array<[SubstrateKind, typeof SUBSTRATE_DEFINITIONS[SubstrateKind]]>) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'substrate-option';
+      button.dataset.substrateKind = kind;
+      button.textContent = definition.name;
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => this.onIntent({ type: 'set-substrate', kind }));
+      this.substrateButtons.set(kind, button);
+      this.substrateOptions.append(button);
+    }
+  }
+
+  private createTemplateOptions(): void {
+    for (const template of AQUASCAPE_TEMPLATES) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'template-option';
+      button.dataset.templateId = template.id;
+      const name = document.createElement('strong');
+      name.textContent = template.name;
+      const description = document.createElement('small');
+      description.textContent = template.description;
+      button.append(name, description);
+      button.addEventListener('click', () => this.onIntent({ type: 'apply-template', templateId: template.id }));
+      this.templateOptions.append(button);
+    }
+  }
+
+  private createLayoutButtons(): void {
+    for (let slot = 0; slot < 3; slot += 1) {
+      const saveButton = document.getElementById(`save-layout-${slot}`) as HTMLButtonElement;
+      const loadButton = document.getElementById(`load-layout-${slot}`) as HTMLButtonElement;
+      if (saveButton) {
+        saveButton.addEventListener('click', () => this.onIntent({ type: 'save-layout', slot }));
+        this.layoutSaveButtons.push(saveButton);
+      }
+      if (loadButton) {
+        loadButton.addEventListener('click', () => this.onIntent({ type: 'load-layout', slot }));
+        this.layoutLoadButtons.push(loadButton);
+      }
     }
   }
 
@@ -783,6 +865,9 @@ export class Hud {
   private readonly onRemoveDecor = () => {
     if (this.selectedDecorId) this.emit({ type: 'remove-decor', id: this.selectedDecorId });
   };
+  private readonly onUndoDecor = () => this.emit({ type: 'undo-decor' });
+  private readonly onRedoDecor = () => this.emit({ type: 'redo-decor' });
+  private readonly onClearDecor = () => this.emit({ type: 'clear-decor' });
   private readonly onToggleCollection = () => this.emit({ type: 'toggle-collection' });
   private readonly onCloseCollection = () => this.emit({ type: 'close-collection' });
   private readonly onCollectionDialogClose = () => {

@@ -68,11 +68,11 @@ export const PROP_ASSETS: PropAsset[] = [
   { id: 'plant', name: '水草', description: '实例化茎叶，可在游戏中轻微摇摆。', tags: ['水草', '已接入'], gameplayReady: true },
   { id: 'stone-cave', name: '石洞', description: '三块岩石构成的庇护空间，适合底栖与羞怯鱼类。', tags: ['硬景', '已接入'], gameplayReady: true },
   { id: 'anubias', name: '水榕', description: '宽叶低矮水草，提供休息与躲避区域。', tags: ['水草', '已接入'], gameplayReady: true },
-  { id: 'moss-rock', name: '苔石', description: '覆盖细苔的圆石，适合作为前景视觉锚点。', tags: ['硬景', '扩展素材'], gameplayReady: false },
-  { id: 'branch-arch', name: '沉木拱门', description: '双枝交叉形成的拱门，可框住缸内视线。', tags: ['硬景', '扩展素材'], gameplayReady: false },
-  { id: 'fern', name: '水蕨', description: '更展开的叶片轮廓，用于丰富后景层次。', tags: ['水草', '扩展素材'], gameplayReady: false },
-  { id: 'anubias-gold', name: '金纹水榕', description: '带金色叶脉的水榕变体，适合小面积点缀。', tags: ['水草', '扩展素材'], gameplayReady: false },
-  { id: 'river-stone', name: '扁河石', description: '低矮圆润的河石，适合底床路径与浅水区。', tags: ['硬景', '扩展素材'], gameplayReady: false },
+  { id: 'moss-rock', name: '苔石', description: '覆盖细苔的圆石，适合作为前景视觉锚点。', tags: ['硬景', '已接入'], gameplayReady: true },
+  { id: 'branch-arch', name: '沉木拱门', description: '双枝交叉形成的拱门，可框住缸内视线。', tags: ['硬景', '已接入'], gameplayReady: true },
+  { id: 'fern', name: '水蕨', description: '更展开的叶片轮廓，用于丰富后景层次。', tags: ['水草', '已接入'], gameplayReady: true },
+  { id: 'anubias-gold', name: '金纹水榕', description: '带金色叶脉的水榕变体，适合小面积点缀。', tags: ['水草', '已接入'], gameplayReady: true },
+  { id: 'river-stone', name: '扁河石', description: '低矮圆润的河石，适合底床路径与浅水区。', tags: ['硬景', '已接入'], gameplayReady: true },
 ];
 
 export interface FishAsset {

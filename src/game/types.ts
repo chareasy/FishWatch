@@ -1,4 +1,4 @@
-import type { DecorKind, FishSpeciesId, TankId } from './config';
+import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from './config';
 
 export type GrowthStage = 'juvenile' | 'subadult' | 'adult';
 export type CollectionTab = 'species' | 'events' | 'photos';
@@ -79,6 +79,7 @@ export interface GameSnapshot {
   fish: readonly FishState[];
   food: readonly FoodPelletState[];
   decor: readonly DecorPlacementState[];
+  substrate: SubstrateKind;
   collection: CollectionState;
   waterQuality: number;
   elapsedSeconds: number;
@@ -95,6 +96,7 @@ export interface TankSaveData {
   fish: FishState[];
   food: FoodPelletState[];
   decor: DecorPlacementState[];
+  substrate: SubstrateKind;
   waterQuality: number;
   elapsedSeconds: number;
   feedCooldown: number;
@@ -135,6 +137,13 @@ export type GameIntent =
   | { type: 'move-decor'; id: string; x: number; z: number }
   | { type: 'rotate-decor'; id: string }
   | { type: 'remove-decor'; id: string }
+  | { type: 'set-substrate'; kind: SubstrateKind }
+  | { type: 'undo-decor' }
+  | { type: 'redo-decor' }
+  | { type: 'apply-template'; templateId: string }
+  | { type: 'save-layout'; slot: number }
+  | { type: 'load-layout'; slot: number }
+  | { type: 'clear-decor' }
   | { type: 'close-decor' }
   | { type: 'toggle-collection' }
   | { type: 'close-collection' }

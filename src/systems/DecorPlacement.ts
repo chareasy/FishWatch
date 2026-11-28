@@ -17,6 +17,8 @@ export class DecorPlacement {
   private draggingId: string | null = null;
   private editing = false;
   private activePointerId: number | null = null;
+  private snapEnabled = true;
+  private readonly snapGrid = 0.25;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -74,6 +76,15 @@ export class DecorPlacement {
 
   getSelectedId(): string | null {
     return this.selectedId;
+  }
+
+  setSnapEnabled(enabled: boolean): void {
+    this.snapEnabled = enabled;
+  }
+
+  private snap(value: number): number {
+    if (!this.snapEnabled) return value;
+    return Math.round(value / this.snapGrid) * this.snapGrid;
   }
 
   projectPoint(x: number, z: number): { x: number; y: number } {
@@ -140,14 +151,14 @@ export class DecorPlacement {
     const moved = this.downPoint.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > 5;
     if (this.draggingId) {
       if (moved && this.rayToPlane()) {
-        const x = this.point.x + this.dragOffset.x;
-        const z = this.point.z + this.dragOffset.z;
+        const x = this.snap(this.point.x + this.dragOffset.x);
+        const z = this.snap(this.point.z + this.dragOffset.z);
         this.onIntent({ type: 'move-decor', id: this.draggingId, x, z });
       }
       this.draggingId = null;
       this.field.hideGhost();
     } else if (this.activeKind && this.rayToPlane()) {
-      this.onIntent({ type: 'place-decor', kind: this.activeKind, x: this.point.x, z: this.point.z });
+      this.onIntent({ type: 'place-decor', kind: this.activeKind, x: this.snap(this.point.x), z: this.snap(this.point.z) });
     }
     this.updateGhost();
   };
@@ -213,7 +224,7 @@ export class DecorPlacement {
   private placeKeyboardDecor(): void {
     if (!this.activeKind || this.activePointerId !== null) return;
     const { x, z } = this.keyboardWorldPoint();
-    this.onIntent({ type: 'place-decor', kind: this.activeKind, x, z });
+    this.onIntent({ type: 'place-decor', kind: this.activeKind, x: this.snap(x), z: this.snap(z) });
   }
 
   private keyboardWorldPoint(): { x: number; z: number } {
@@ -266,15 +277,15 @@ export class DecorPlacement {
       const selected = this.field.group.children.find((child) => child.userData.decorId === this.draggingId);
       const kind = selected?.userData.decorKind as DecorKind | undefined;
       if (!kind || !selected) return;
-      const x = this.point.x + this.dragOffset.x;
-      const z = this.point.z + this.dragOffset.z;
+      const x = this.snap(this.point.x + this.dragOffset.x);
+      const z = this.snap(this.point.z + this.dragOffset.z);
       const valid = this.placementIssue(kind, x, z, selected.rotation.y, this.draggingId) === null;
       this.field.showGhost(kind, x, z, selected.rotation.y, valid);
       return;
     }
     if (!this.activeKind) return;
-    const x = this.point.x;
-    const z = this.point.z;
+    const x = this.snap(this.point.x);
+    const z = this.snap(this.point.z);
     const valid = this.placementIssue(this.activeKind, x, z) === null;
     this.field.showGhost(this.activeKind, x, z, 0, valid);
   }

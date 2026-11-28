@@ -1,5 +1,5 @@
-import { DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, TANKS } from './config';
-import type { DecorKind, FishSpeciesId, TankDefinition, TankId } from './config';
+import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, INITIAL_SUBSTRATE, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, TANKS, TANK_DECOR_LIMITS } from './config';
+import type { DecorKind, FishSpeciesId, SubstrateKind, TankDefinition, TankId } from './config';
 import type {
   ActionResult,
   AquariumPhoto,
@@ -15,15 +15,22 @@ import type {
 } from './types';
 
 const MAX_FOOD = 24;
-const MAX_DECOR = 18;
 const MAX_RECORDS = 120;
 const MAX_EVENTS = 80;
+const MAX_HISTORY = 30;
 const FOOD_LIFETIME = 45;
 const OFFLINE_CAP_SECONDS = 30 * 60;
 const OFFLINE_RATE = 0.35;
 const OFFLINE_STEP_SECONDS = 1;
 const TANK_IDS = Object.keys(TANKS) as TankId[];
 const STAGES: GrowthStage[] = ['juvenile', 'subadult', 'adult'];
+
+export interface DecorHistoryEntry {
+  action: 'add' | 'move' | 'rotate' | 'remove' | 'substrate';
+  decor?: DecorPlacementState;
+  previous?: DecorPlacementState;
+  previousSubstrate?: SubstrateKind;
+}
 
 export const GROWTH_STAGE_LABELS: Record<GrowthStage, string> = {
   juvenile: '幼鱼',
@@ -35,6 +42,9 @@ interface MutableGameSnapshot extends GameSnapshot {
   fish: FishState[];
   food: FoodPelletState[];
   decor: DecorPlacementState[];
+  substrate: SubstrateKind;
+  history: DecorHistoryEntry[];
+  historyIndex: number;
 }
 
 function createInitialCollection(): CollectionState {
@@ -90,6 +100,9 @@ function createInitialSnapshot(tankId: TankId, collection: CollectionState): Mut
     })) : [],
     food: [],
     decor: isStarterTank ? INITIAL_DECOR.map((decor) => ({ ...decor })) : [],
+    substrate: INITIAL_SUBSTRATE,
+    history: [],
+    historyIndex: 0,
     collection,
     waterQuality: 100,
     elapsedSeconds: 0,
@@ -117,6 +130,11 @@ export class GameState {
   private collection = createInitialCollection();
   private nextCollectionId = 1;
   private nextFishId = 4;
+  private savedLayouts: Record<TankId, Array<DecorPlacementState[] | null>> = {
+    'nano-20': [null, null, null],
+    'standard-30': [null, null, null],
+    'gallery-60': [null, null, null],
+  };
 
   constructor(save?: SaveData | null) {
     this.tanks = Object.fromEntries(
@@ -237,16 +255,19 @@ export class GameState {
 
   addDecor(kind: DecorKind, x: number, z: number, rotation = 0): ActionResult {
     if (!this.collection.unlockedDecor.includes(kind)) return { ok: false, reason: 'locked' };
-    if (this.snapshot.decor.length >= MAX_DECOR) return { ok: false, reason: 'capacity' };
+    const tankLimit = TANK_DECOR_LIMITS[this.activeTankId];
+    if (this.snapshot.decor.length >= tankLimit) return { ok: false, reason: 'capacity' };
     const validation = this.validatePlacement(this.snapshot, x, z, rotation, kind);
     if (!validation.ok) return { ok: false, reason: validation.reason };
-    this.snapshot.decor.push({
+    const decor: DecorPlacementState = {
       id: `decor-${this.nextIds[this.activeTankId]++}`,
       kind,
       x,
       z,
       rotation,
-    });
+    };
+    this.snapshot.decor.push(decor);
+    this.recordHistory({ action: 'add', decor: { ...decor } });
     return { ok: true };
   }
 
@@ -255,8 +276,10 @@ export class GameState {
     if (!decor) return { ok: false, reason: 'not-found' };
     const validation = this.validatePlacement(this.snapshot, x, z, decor.rotation, decor.kind, id);
     if (!validation.ok) return { ok: false, reason: validation.reason };
+    const previous = { ...decor };
     decor.x = x;
     decor.z = z;
+    this.recordHistory({ action: 'move', decor: { ...decor }, previous });
     return { ok: true };
   }
 
@@ -266,15 +289,122 @@ export class GameState {
     const rotation = decor.rotation + Math.PI / 4;
     const validation = this.validatePlacement(this.snapshot, decor.x, decor.z, rotation, decor.kind, id);
     if (!validation.ok) return { ok: false, reason: validation.reason };
+    const previous = { ...decor };
     decor.rotation = rotation;
+    this.recordHistory({ action: 'rotate', decor: { ...decor }, previous });
     return { ok: true };
   }
 
   removeDecor(id: string): ActionResult {
     const index = this.snapshot.decor.findIndex((decor) => decor.id === id);
     if (index < 0) return { ok: false, reason: 'not-found' };
-    this.snapshot.decor.splice(index, 1);
+    const [removed] = this.snapshot.decor.splice(index, 1);
+    this.recordHistory({ action: 'remove', decor: { ...removed } });
     return { ok: true };
+  }
+
+  setSubstrate(kind: SubstrateKind): ActionResult {
+    const previousSubstrate = this.snapshot.substrate;
+    this.snapshot.substrate = kind;
+    this.recordHistory({ action: 'substrate', previousSubstrate });
+    return { ok: true };
+  }
+
+  undo(): ActionResult {
+    if (this.snapshot.historyIndex <= 0) return { ok: false, reason: 'not-found' };
+    this.snapshot.historyIndex -= 1;
+    const entry = this.snapshot.history[this.snapshot.historyIndex];
+    if (entry.action === 'add' && entry.decor) {
+      const index = this.snapshot.decor.findIndex((d) => d.id === entry.decor!.id);
+      if (index >= 0) this.snapshot.decor.splice(index, 1);
+    } else if (entry.action === 'remove' && entry.decor) {
+      this.snapshot.decor.push({ ...entry.decor });
+    } else if (entry.action === 'move' && entry.decor && entry.previous) {
+      const decor = this.snapshot.decor.find((d) => d.id === entry.decor!.id);
+      if (decor) { decor.x = entry.previous.x; decor.z = entry.previous.z; }
+    } else if (entry.action === 'rotate' && entry.decor && entry.previous) {
+      const decor = this.snapshot.decor.find((d) => d.id === entry.decor!.id);
+      if (decor) decor.rotation = entry.previous.rotation;
+    } else if (entry.action === 'substrate' && entry.previousSubstrate) {
+      this.snapshot.substrate = entry.previousSubstrate;
+    }
+    return { ok: true };
+  }
+
+  redo(): ActionResult {
+    if (this.snapshot.historyIndex >= this.snapshot.history.length) return { ok: false, reason: 'not-found' };
+    const entry = this.snapshot.history[this.snapshot.historyIndex];
+    this.snapshot.historyIndex += 1;
+    if (entry.action === 'add' && entry.decor) {
+      this.snapshot.decor.push({ ...entry.decor });
+    } else if (entry.action === 'remove' && entry.decor) {
+      const index = this.snapshot.decor.findIndex((d) => d.id === entry.decor!.id);
+      if (index >= 0) this.snapshot.decor.splice(index, 1);
+    } else if (entry.action === 'move' && entry.decor && entry.previous) {
+      const decor = this.snapshot.decor.find((d) => d.id === entry.decor!.id);
+      if (decor) { decor.x = entry.decor.x; decor.z = entry.decor.z; }
+    } else if (entry.action === 'rotate' && entry.decor && entry.previous) {
+      const decor = this.snapshot.decor.find((d) => d.id === entry.decor!.id);
+      if (decor) decor.rotation = entry.decor.rotation;
+    } else if (entry.action === 'substrate' && entry.previousSubstrate) {
+      this.snapshot.substrate = this.snapshot.substrate;
+    }
+    return { ok: true };
+  }
+
+  private recordHistory(entry: DecorHistoryEntry): void {
+    this.snapshot.history = this.snapshot.history.slice(0, this.snapshot.historyIndex);
+    this.snapshot.history.push(entry);
+    if (this.snapshot.history.length > MAX_HISTORY) {
+      this.snapshot.history.shift();
+    }
+    this.snapshot.historyIndex = this.snapshot.history.length;
+  }
+
+  applyTemplate(templateId: string): ActionResult {
+    const template = AQUASCAPE_TEMPLATES.find((t) => t.id === templateId);
+    if (!template) return { ok: false, reason: 'not-found' };
+    const tankLimit = TANK_DECOR_LIMITS[this.activeTankId];
+    if (template.decor.length > tankLimit) return { ok: false, reason: 'capacity' };
+    this.snapshot.decor = [];
+    for (const item of template.decor) {
+      const validation = this.validatePlacement(this.snapshot, item.x, item.z, item.rotation, item.kind);
+      if (!validation.ok) continue;
+      this.snapshot.decor.push({
+        id: `decor-${this.nextIds[this.activeTankId]++}`,
+        ...item,
+      });
+    }
+    this.snapshot.substrate = template.substrate;
+    this.recordHistory({ action: 'add' });
+    return { ok: true };
+  }
+
+  saveLayout(slot: number): ActionResult {
+    if (slot < 0 || slot >= 3) return { ok: false, reason: 'not-found' };
+    this.savedLayouts[this.activeTankId][slot] = this.snapshot.decor.map((d) => ({ ...d }));
+    return { ok: true };
+  }
+
+  loadLayout(slot: number): ActionResult {
+    if (slot < 0 || slot >= 3) return { ok: false, reason: 'not-found' };
+    const layout = this.savedLayouts[this.activeTankId][slot];
+    if (!layout) return { ok: false, reason: 'not-found' };
+    const tankLimit = TANK_DECOR_LIMITS[this.activeTankId];
+    if (layout.length > tankLimit) return { ok: false, reason: 'capacity' };
+    this.snapshot.decor = layout.map((d) => ({ ...d }));
+    this.recordHistory({ action: 'add' });
+    return { ok: true };
+  }
+
+  clearDecor(): ActionResult {
+    this.snapshot.decor = [];
+    this.recordHistory({ action: 'remove' });
+    return { ok: true };
+  }
+
+  getSavedLayouts(): Readonly<Record<TankId, Array<DecorPlacementState[] | null>>> {
+    return this.savedLayouts;
   }
 
   placementIssue(
@@ -378,6 +508,7 @@ export class GameState {
           fish: snapshot.fish.map((fish) => ({ ...fish })),
           food: snapshot.food.map((pellet) => ({ ...pellet })),
           decor: snapshot.decor.map((decor) => ({ ...decor })),
+          substrate: snapshot.substrate,
           waterQuality: snapshot.waterQuality,
           elapsedSeconds: snapshot.elapsedSeconds,
           feedCooldown: snapshot.feedCooldown,
@@ -428,6 +559,7 @@ export class GameState {
         fish: tank.fish.map((fish) => ({ ...fish })),
         food: tank.food.map((pellet) => ({ ...pellet })),
         decor: tank.decor.map((decor) => ({ ...decor })),
+        substrate: tank.substrate ?? INITIAL_SUBSTRATE,
         waterQuality: tank.waterQuality,
         elapsedSeconds: tank.elapsedSeconds,
         feedCooldown: tank.feedCooldown,

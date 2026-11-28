@@ -184,8 +184,38 @@ export function createDecorModel(kind: DecorKind, assets: AquariumAssets, seed =
       stone.receiveShadow = true;
       group.add(stone);
     }
+  } else if (kind === 'moss-rock') {
+    const rock = new THREE.Mesh(rockGeometry(), assets.mossStone);
+    rock.scale.set(0.72, 0.42, 0.56);
+    rock.position.y = 0.32;
+    rock.rotation.set(0.08, 0.4, -0.05);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    group.add(rock);
+    const moss = new THREE.Mesh(rockGeometry(), assets.mossStone);
+    moss.scale.set(0.38, 0.1, 0.3);
+    moss.position.set(-0.12, 0.62, 0.02);
+    group.add(moss);
+  } else if (kind === 'branch-arch') {
+    const geometry = driftwoodGeometry();
+    for (const side of [-1, 1]) {
+      const branch = new THREE.Mesh(geometry, assets.driftwood);
+      branch.scale.set(0.82, 0.9, 0.82);
+      branch.rotation.z = side * 0.68;
+      branch.position.set(side * 0.38, 0.12, 0);
+      branch.castShadow = true;
+      group.add(branch);
+    }
+  } else if (kind === 'river-stone') {
+    const stone = new THREE.Mesh(rockGeometry(), assets.rock);
+    stone.scale.set(0.78, 0.24, 0.52);
+    stone.position.y = 0.2;
+    stone.rotation.y = seed * 0.001;
+    stone.castShadow = true;
+    stone.receiveShadow = true;
+    group.add(stone);
   } else {
-    createPlant(group, assets, definition.height, seed, kind === 'anubias');
+    createPlant(group, assets, definition.height, seed, kind === 'anubias-gold');
   }
   return group;
 }

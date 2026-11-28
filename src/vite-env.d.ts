@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { AudioDiagnostics } from './assets/GameAudio';
-import type { DecorKind, FishSpeciesId } from './game/config';
+import type { DecorKind, FishSpeciesId, SubstrateKind } from './game/config';
 import type { DayPhase } from './game/DayNightCycle';
 import type { CollectionEvent, GrowthStage } from './game/types';
 
@@ -73,6 +73,7 @@ interface ThreeGameDiagnostics {
     selectedId: string | null;
   };
   waterQuality: number;
+  substrate: SubstrateKind;
   cooldowns: {
     feed: number;
     filter: number;

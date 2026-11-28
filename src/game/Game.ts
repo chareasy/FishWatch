@@ -122,6 +122,7 @@ export class Game {
 
     this.createLighting();
     this.world = new AquariumWorld(this.state.activeTank, this.assets);
+    this.world.setSubstrate(this.state.getSnapshot().substrate);
     this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
@@ -445,6 +446,58 @@ export class Game {
         this.hud.showFeedback('素材已移除。');
       }
       this.syncDecorState();
+    } else if (intent.type === 'set-substrate') {
+      const result = this.state.setSubstrate(intent.kind);
+      if (result.ok) {
+        this.world.setSubstrate(intent.kind);
+        this.save();
+        this.hud.showFeedback('底砂已更换。');
+      }
+    } else if (intent.type === 'undo-decor') {
+      const result = this.state.undo();
+      if (result.ok) {
+        this.syncDecor();
+        this.hud.showFeedback('已撤销上一步操作。');
+      } else {
+        this.hud.showFeedback('没有可撤销的操作。');
+      }
+    } else if (intent.type === 'redo-decor') {
+      const result = this.state.redo();
+      if (result.ok) {
+        this.syncDecor();
+        this.hud.showFeedback('已重做操作。');
+      } else {
+        this.hud.showFeedback('没有可重做的操作。');
+      }
+    } else if (intent.type === 'apply-template') {
+      const result = this.state.applyTemplate(intent.templateId);
+      if (result.ok) {
+        this.syncDecor();
+        this.world.setSubstrate(this.state.getSnapshot().substrate);
+        this.save();
+        this.hud.showFeedback('水景模板已应用。');
+      } else {
+        this.hud.showFeedback('模板无法应用，请检查缸体容量。');
+      }
+    } else if (intent.type === 'save-layout') {
+      const result = this.state.saveLayout(intent.slot);
+      if (result.ok) {
+        this.save();
+        this.hud.showFeedback(`布局已保存到槽位 ${intent.slot + 1}。`);
+      }
+    } else if (intent.type === 'load-layout') {
+      const result = this.state.loadLayout(intent.slot);
+      if (result.ok) {
+        this.syncDecor();
+        this.hud.showFeedback(`布局已从槽位 ${intent.slot + 1} 加载。`);
+      } else {
+        this.hud.showFeedback('该槽位没有保存的布局。');
+      }
+    } else if (intent.type === 'clear-decor') {
+      if (this.state.clearDecor().ok) {
+        this.syncDecor();
+        this.hud.showFeedback('造景已清空。');
+      }
     } else if (intent.type === 'close-decor') {
       this.setDecorOpen(false);
     } else if (intent.type === 'reset-game') {
@@ -528,6 +581,7 @@ export class Game {
     this.world = new AquariumWorld(this.state.activeTank, this.assets);
     this.world.setReducedMotion(this.reducedMotion);
     this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
+    this.world.setSubstrate(this.state.getSnapshot().substrate);
     this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group);
   }
@@ -932,6 +986,7 @@ export class Game {
         selectedId: this.selectedDecorId,
       },
       waterQuality: snapshot.waterQuality,
+      substrate: snapshot.substrate,
       cooldowns: {
         feed: snapshot.feedCooldown,
         filter: snapshot.filterCooldown,
