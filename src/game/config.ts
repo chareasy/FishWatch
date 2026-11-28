@@ -66,8 +66,6 @@ export interface FishSpeciesDefinition {
   baseScale: number;
   shape: FishShape;
   behavior: FishBehavior;
-  bodyHeight: number;
-  bodyWidth: number;
 }
 
 export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
@@ -77,7 +75,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     description: '尾鳍轻摆、性情温和，喜欢在中上层慢慢巡游。',
     bodyColor: '#b7a174', finColor: '#c87952', accentColor: '#d8b75e',
     speed: 0.48, growthSeconds: 420, adultScale: 1.18, baseScale: 1,
-    shape: 'guppy', behavior: 'calm', bodyHeight: 0.225, bodyWidth: 0.155,
+    shape: 'guppy', behavior: 'calm',
   },
   'zebra-danio': {
     id: 'zebra-danio',
@@ -85,7 +83,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     description: '活跃的群游鱼，银蓝身体与深色条纹让它格外醒目。',
     bodyColor: '#9aafad', finColor: '#6f8e8b', accentColor: '#263f42',
     speed: 0.62, growthSeconds: 540, adultScale: 1.12, baseScale: 0.92,
-    shape: 'danio', behavior: 'schooling', bodyHeight: 0.2, bodyWidth: 0.135,
+    shape: 'danio', behavior: 'schooling',
   },
   'neon-tetra': {
     id: 'neon-tetra',
@@ -93,7 +91,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     description: '成群活动的小型灯鱼，蓝绿色侧线在柔和光线下闪烁。',
     bodyColor: '#7e9fa0', finColor: '#567b7e', accentColor: '#68b9b0',
     speed: 0.55, growthSeconds: 480, adultScale: 1.1, baseScale: 0.87,
-    shape: 'tetra', behavior: 'schooling', bodyHeight: 0.225, bodyWidth: 0.155,
+    shape: 'tetra', behavior: 'schooling',
   },
   'rummy-nose-tetra': {
     id: 'rummy-nose-tetra',
@@ -101,7 +99,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     description: '喜欢结伴而行，吻部的红色与尾鳍斑纹很有辨识度。',
     bodyColor: '#b9c4b7', finColor: '#a99a82', accentColor: '#b84f43',
     speed: 0.57, growthSeconds: 510, adultScale: 1.08, baseScale: 0.86,
-    shape: 'tetra', behavior: 'schooling', bodyHeight: 0.235, bodyWidth: 0.14,
+    shape: 'tetra', behavior: 'schooling',
   },
   'blue-eye-rasbora': {
     id: 'blue-eye-rasbora',
@@ -109,7 +107,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     description: '略为羞怯的群游鱼，会在水草附近停留再继续探索。',
     bodyColor: '#a8b09a', finColor: '#c0ad78', accentColor: '#4e8f9b',
     speed: 0.5, growthSeconds: 600, adultScale: 1.09, baseScale: 0.88,
-    shape: 'rasbora', behavior: 'shy', bodyHeight: 0.205, bodyWidth: 0.13,
+    shape: 'rasbora', behavior: 'shy',
   },
   'peppered-corydoras': {
     id: 'peppered-corydoras',
@@ -117,7 +115,7 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     description: '贴着底砂活动的温和底栖鱼，为水景添一份细腻的动态。',
     bodyColor: '#9a927c', finColor: '#746f5e', accentColor: '#3e443d',
     speed: 0.38, growthSeconds: 660, adultScale: 1.13, baseScale: 0.9,
-    shape: 'corydoras', behavior: 'bottom', bodyHeight: 0.19, bodyWidth: 0.16,
+    shape: 'corydoras', behavior: 'bottom',
   },
 };
 

@@ -643,6 +643,7 @@ export class Showroom {
     if (this.showroomId === 'fish' && this.fish[0]) {
       if (this.fish[0].isResting) {
         this.fish[0].reset(this.rng);
+        this.fish[0].setGrowthScale(FISH_SPECIES[this.selectedId as FishSpeciesId].adultScale * 2.75);
         this.fish[0].position.set(0, 1.25, 0);
         this.fish[0].group.rotation.y = 0;
       }

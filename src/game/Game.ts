@@ -896,6 +896,9 @@ export class Game {
           throw new Error(`Unknown test state: ${name}`);
         }
         this.screenshotPaused = false;
+        this.setTutorialOpen(false);
+        this.preferences.tutorialCompleted = true;
+        savePreferences(this.preferences);
         this.rng = createSeededRandom(this.simulationSeed);
         const previousTankId = this.state.getSnapshot().activeTankId;
         this.state.reset();

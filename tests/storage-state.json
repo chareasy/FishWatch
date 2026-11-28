@@ -1,0 +1,14 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://127.0.0.1:5188",
+      "localStorage": [
+        {
+          "name": "fishwatch2-preferences-v1",
+          "value": "{\"tutorialCompleted\":true,\"audio\":{\"master\":1,\"ambience\":0.7,\"music\":0.5,\"sfx\":0.8,\"muted\":false},\"lamp\":{\"on\":true,\"brightness\":0.8}}"
+        }
+      ]
+    }
+  ]
+}

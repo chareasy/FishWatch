@@ -7,80 +7,193 @@ import { calculateSchoolingSteering } from '../systems/Schooling';
 import type { SchoolingAgent } from '../systems/Schooling';
 import { disposeObject3D } from '../utils/dispose';
 
+type BodyStation = readonly [x: number, height: number, depthRatio: number, centerY: number];
+
+const BODY_PROFILES: Record<FishSpeciesDefinition['shape'], BodyStation[]> = {
+  guppy: [
+    [-0.54, 0.018, 0.5, 0], [-0.46, 0.075, 0.55, 0.006], [-0.36, 0.15, 0.6, 0.012],
+    [-0.22, 0.215, 0.62, 0.018], [-0.06, 0.24, 0.62, 0.02], [0.1, 0.215, 0.6, 0.014],
+    [0.24, 0.165, 0.56, 0.004], [0.38, 0.105, 0.5, -0.006], [0.5, 0.042, 0.44, -0.01],
+    [0.55, 0.012, 0.4, -0.012],
+  ],
+  danio: [
+    [-0.56, 0.02, 0.5, 0], [-0.46, 0.06, 0.55, 0], [-0.34, 0.105, 0.58, 0.004],
+    [-0.18, 0.14, 0.6, 0.008], [0, 0.155, 0.6, 0.01], [0.18, 0.142, 0.58, 0.008],
+    [0.34, 0.108, 0.54, 0], [0.48, 0.06, 0.46, -0.004], [0.56, 0.024, 0.42, -0.006],
+  ],
+  tetra: [
+    [-0.48, 0.02, 0.5, 0], [-0.4, 0.065, 0.56, 0.005], [-0.28, 0.13, 0.6, 0.01],
+    [-0.12, 0.178, 0.62, 0.016], [0.04, 0.19, 0.62, 0.016], [0.2, 0.165, 0.58, 0.008],
+    [0.34, 0.11, 0.54, 0], [0.45, 0.06, 0.46, -0.006], [0.49, 0.022, 0.42, -0.008],
+  ],
+  rasbora: [
+    [-0.5, 0.02, 0.5, 0], [-0.42, 0.06, 0.56, 0], [-0.3, 0.11, 0.58, 0.006],
+    [-0.14, 0.15, 0.6, 0.01], [0.04, 0.165, 0.6, 0.012], [0.2, 0.145, 0.56, 0.006],
+    [0.34, 0.1, 0.52, 0], [0.46, 0.055, 0.46, -0.004], [0.5, 0.022, 0.42, -0.006],
+  ],
+  corydoras: [
+    [-0.62, 0.016, 0.5, 0], [-0.54, 0.06, 0.56, 0.004], [-0.42, 0.12, 0.6, 0.01],
+    [-0.26, 0.17, 0.64, 0.016], [-0.08, 0.2, 0.66, 0.022], [0.12, 0.205, 0.64, 0.024],
+    [0.3, 0.175, 0.6, 0.018], [0.46, 0.11, 0.52, 0.006], [0.58, 0.04, 0.44, -0.004],
+    [0.61, 0.012, 0.4, -0.006],
+  ],
+};
+
 function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeometry {
-  const profiles: Record<FishSpeciesDefinition['shape'], Array<[number, number]>> = {
-    guppy: [[0.015, -0.53], [0.07, -0.47], [0.15, -0.34], [0.21, -0.12], [0.22, 0.08], [0.18, 0.28], [0.1, 0.44], [0.025, 0.53]],
-    danio: [[0.012, -0.55], [0.055, -0.48], [0.11, -0.33], [0.15, -0.1], [0.145, 0.12], [0.1, 0.32], [0.045, 0.48], [0.012, 0.55]],
-    tetra: [[0.014, -0.47], [0.07, -0.4], [0.15, -0.24], [0.19, -0.02], [0.17, 0.2], [0.1, 0.37], [0.025, 0.47]],
-    rasbora: [[0.012, -0.5], [0.06, -0.43], [0.13, -0.28], [0.165, -0.06], [0.16, 0.14], [0.12, 0.34], [0.055, 0.46], [0.012, 0.5]],
-    corydoras: [[0.018, -0.62], [0.075, -0.55], [0.14, -0.4], [0.185, -0.18], [0.2, 0.08], [0.18, 0.3], [0.12, 0.48], [0.045, 0.58], [0.014, 0.61]],
-  };
-  const points = profiles[shape].map(([radius, length]) => new THREE.Vector2(radius, length));
-  const geometry = new THREE.LatheGeometry(points, 24);
-  geometry.rotateZ(-Math.PI / 2);
-  const positions = geometry.attributes.position;
-  const uvs = geometry.attributes.uv;
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxRadius = 0;
-  for (let index = 0; index < positions.count; index += 1) {
-    minX = Math.min(minX, positions.getX(index));
-    maxX = Math.max(maxX, positions.getX(index));
-    maxRadius = Math.max(maxRadius, Math.hypot(positions.getY(index), positions.getZ(index)));
+  const stations = BODY_PROFILES[shape];
+  const radialSegments = 24;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const minX = stations[0][0];
+  const maxX = stations[stations.length - 1][0];
+
+  for (let ring = 0; ring < stations.length; ring += 1) {
+    const [x, height, depthRatio, centerY] = stations[ring];
+    const u = (x - minX) / (maxX - minX);
+    for (let segment = 0; segment <= radialSegments; segment += 1) {
+      const v = segment / radialSegments;
+      const angle = v * Math.PI * 2;
+      const round = 1 - 0.12 * Math.abs(Math.cos(angle));
+      positions.push(
+        x,
+        centerY + Math.sin(angle) * height * round,
+        Math.cos(angle) * height * depthRatio * round,
+      );
+      uvs.push(u, THREE.MathUtils.clamp(0.5 + Math.sin(angle) * 0.5, 0, 1));
+    }
   }
-  for (let index = 0; index < positions.count; index += 1) {
-    uvs.setXY(
-      index,
-      (positions.getX(index) - minX) / (maxX - minX),
-      THREE.MathUtils.clamp(0.5 + positions.getY(index) / (maxRadius * 2), 0, 1),
-    );
+
+  const stride = radialSegments + 1;
+  for (let ring = 0; ring < stations.length - 1; ring += 1) {
+    for (let segment = 0; segment < radialSegments; segment += 1) {
+      const a = ring * stride + segment;
+      const b = a + stride;
+      indices.push(a, b, a + 1, a + 1, b, b + 1);
+    }
   }
-  uvs.needsUpdate = true;
+
+  const tailCenter = positions.length / 3;
+  positions.push(stations[0][0], stations[0][3], 0);
+  uvs.push(0, 0.5);
+  const headCenter = positions.length / 3;
+  const lastStation = stations[stations.length - 1];
+  positions.push(lastStation[0], lastStation[3], 0);
+  uvs.push(1, 0.5);
+  const headRing = (stations.length - 1) * stride;
+  for (let segment = 0; segment < radialSegments; segment += 1) {
+    indices.push(tailCenter, segment, segment + 1);
+    indices.push(headCenter, headRing + segment + 1, headRing + segment);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function bodyMetricsAt(shape: FishSpeciesDefinition['shape'], x: number): { height: number; depth: number } {
+  const stations = BODY_PROFILES[shape];
+  for (let index = 0; index < stations.length - 1; index += 1) {
+    const current = stations[index];
+    const next = stations[index + 1];
+    if (x >= current[0] && x <= next[0]) {
+      const t = (x - current[0]) / (next[0] - current[0]);
+      const height = THREE.MathUtils.lerp(current[1], next[1], t);
+      const depthRatio = THREE.MathUtils.lerp(current[2], next[2], t);
+      return { height, depth: height * depthRatio };
+    }
+  }
+  return { height: 0.02, depth: 0.01 };
+}
+
+function surfaceDepthAt(shape: FishSpeciesDefinition['shape'], x: number, y: number): number {
+  const metrics = bodyMetricsAt(shape, x);
+  const ratio = THREE.MathUtils.clamp(y / Math.max(metrics.height, 0.001), -1, 1);
+  return metrics.depth * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+}
+
+function finFanGeometry(
+  outline: readonly (readonly [number, number])[],
+  base: readonly [number, number],
+  bulge = 0.018,
+  segments = 16,
+  yOffset?: (x: number) => number,
+): THREE.BufferGeometry {
+  const offset = yOffset ?? (() => 0);
+  const positions = [base[0], base[1] + offset(base[0]), 0];
+  const uvs = [0, 0.5];
+  const indices: number[] = [];
+  for (let index = 0; index <= segments; index += 1) {
+    const t = index / segments;
+    const scaled = t * (outline.length - 1);
+    const start = Math.min(Math.floor(scaled), outline.length - 2);
+    const mix = scaled - start;
+    const x = THREE.MathUtils.lerp(outline[start][0], outline[start + 1][0], mix);
+    const y = THREE.MathUtils.lerp(outline[start][1], outline[start + 1][1], mix);
+    positions.push(x, y + offset(x), Math.sin(Math.PI * t) * bulge);
+    uvs.push(1, t);
+  }
+  for (let index = 1; index <= segments; index += 1) {
+    indices.push(0, index, index + 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
 
 function tailGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(0.04, 0.045);
   if (speciesId === 'guppy') {
-    shape.bezierCurveTo(-0.16, 0.13, -0.43, 0.36, -0.49, 0.31);
-    shape.bezierCurveTo(-0.42, 0.12, -0.42, -0.12, -0.49, -0.31);
-    shape.bezierCurveTo(-0.4, -0.35, -0.14, -0.13, 0.04, -0.045);
-  } else if (speciesId === 'peppered-corydoras') {
-    shape.quadraticCurveTo(-0.17, 0.12, -0.32, 0.18);
-    shape.quadraticCurveTo(-0.25, 0.01, -0.32, -0.18);
-    shape.quadraticCurveTo(-0.16, -0.12, 0.04, -0.045);
-  } else {
-    shape.quadraticCurveTo(-0.24, 0.16, -0.43, 0.25);
-    shape.quadraticCurveTo(-0.34, 0.02, -0.43, -0.25);
-    shape.quadraticCurveTo(-0.22, -0.15, 0.04, -0.045);
+    return finFanGeometry([
+      [0.02, 0.03], [-0.14, 0.14], [-0.3, 0.27], [-0.42, 0.31], [-0.36, 0.16],
+      [-0.33, 0.02], [-0.36, -0.16], [-0.42, -0.31], [-0.3, -0.27], [-0.14, -0.14], [0.02, -0.03],
+    ], [0.05, 0], 0.012);
   }
-  shape.closePath();
-  return new THREE.ShapeGeometry(shape, 12);
+  if (speciesId === 'peppered-corydoras') {
+    return finFanGeometry([
+      [0.02, 0.03], [-0.12, 0.1], [-0.26, 0.16], [-0.32, 0.1], [-0.24, 0],
+      [-0.32, -0.1], [-0.26, -0.16], [-0.12, -0.1], [0.02, -0.03],
+    ], [0.04, 0], 0.01);
+  }
+  return finFanGeometry([
+    [0.02, 0.03], [-0.12, 0.11], [-0.28, 0.2], [-0.4, 0.24], [-0.31, 0.08],
+    [-0.29, 0], [-0.31, -0.08], [-0.4, -0.24], [-0.28, -0.2], [-0.12, -0.11], [0.02, -0.03],
+  ], [0.05, 0], 0.012);
 }
 
-function dorsalGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(0.23, 0);
-  if (speciesId === 'guppy') {
-    shape.quadraticCurveTo(-0.02, 0.34, -0.35, 0.27);
-    shape.quadraticCurveTo(-0.3, 0.08, -0.4, 0);
-  } else {
-    shape.quadraticCurveTo(-0.03, 0.22, -0.3, 0.17);
-    shape.lineTo(-0.34, 0);
+function dorsalGeometry(species: FishSpeciesDefinition): THREE.BufferGeometry {
+  const offset = (x: number) => bodyMetricsAt(species.shape, x - 0.02).height * 0.9;
+  if (species.id === 'guppy') {
+    return finFanGeometry([
+      [0.22, 0], [0.08, 0.14], [-0.08, 0.26], [-0.24, 0.24], [-0.34, 0.14], [-0.4, 0],
+    ], [-0.02, 0.01], 0.008, 12, offset);
   }
-  shape.closePath();
-  return new THREE.ShapeGeometry(shape, 10);
+  if (species.id === 'peppered-corydoras') {
+    return finFanGeometry([
+      [0.2, 0], [0.06, 0.11], [-0.1, 0.16], [-0.24, 0.13], [-0.32, 0],
+    ], [-0.02, 0.01], 0.006, 10, offset);
+  }
+  return finFanGeometry([
+    [0.2, 0], [0.06, 0.12], [-0.08, 0.17], [-0.22, 0.14], [-0.3, 0],
+  ], [-0.02, 0.01], 0.006, 10, offset);
+}
+
+function analGeometry(species: FishSpeciesDefinition): THREE.BufferGeometry {
+  const offset = (x: number) => -bodyMetricsAt(species.shape, x - 0.04).height * 0.88;
+  return finFanGeometry([
+    [0.04, 0], [-0.1, -0.07], [-0.22, -0.12], [-0.3, -0.09], [-0.34, 0],
+  ], [-0.04, -0.01], 0.005, 9, offset);
 }
 
 function pectoralGeometry(): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.quadraticCurveTo(-0.12, -0.03, -0.24, -0.14);
-  shape.quadraticCurveTo(-0.13, -0.2, 0.025, -0.035);
-  shape.closePath();
-  return new THREE.ShapeGeometry(shape, 8);
+  return finFanGeometry([
+    [0.02, 0.01], [-0.06, -0.04], [-0.16, -0.11], [-0.24, -0.14], [-0.19, -0.16], [-0.08, -0.1], [0.01, -0.02],
+  ], [0, 0], 0.004, 10);
 }
 
 export class Fish {
@@ -109,6 +222,8 @@ export class Fish {
   private readonly wanderDirection = new THREE.Vector3();
   private readonly steering = new THREE.Vector3();
   private readonly tailPivot = new THREE.Group();
+  private bodyMesh: THREE.Mesh | null = null;
+  private bodyBasePositions: Float32Array | null = null;
   private readonly pectoralPivots: THREE.Group[] = [];
   private readonly fineDetails = new THREE.Group();
   private random: () => number;
@@ -145,32 +260,35 @@ export class Fish {
     this.group.add(this.fineDetails);
 
     const body = new THREE.Mesh(bodyGeometry(species.shape), bodyMaterial);
-    body.scale.set(1, species.bodyHeight, species.bodyWidth);
     body.castShadow = true;
+    this.bodyMesh = body;
+    this.bodyBasePositions = new Float32Array(body.geometry.attributes.position.array);
     this.group.add(body);
 
-    this.tailPivot.position.x = species.shape === 'corydoras' ? -0.59 : -0.47;
+    const tailStation = BODY_PROFILES[species.shape][0][0];
+    this.tailPivot.position.x = tailStation + 0.06;
     const tail = new THREE.Mesh(tailGeometry(species.id), finMaterial);
     tail.castShadow = true;
     this.tailPivot.add(tail);
     this.group.add(this.tailPivot);
 
-    const dorsal = new THREE.Mesh(dorsalGeometry(species.id), finMaterial);
-    dorsal.position.set(-0.03, 0.18, 0);
+    const dorsal = new THREE.Mesh(dorsalGeometry(species), finMaterial);
+    dorsal.position.set(-0.02, 0, 0);
     dorsal.castShadow = true;
     this.group.add(dorsal);
 
-    const pelvic = new THREE.Mesh(pectoralGeometry(), finMaterial);
-    pelvic.position.set(-0.12, -0.15, 0);
-    pelvic.rotation.z = Math.PI;
-    this.group.add(pelvic);
+    const anal = new THREE.Mesh(analGeometry(species), finMaterial);
+    anal.position.set(-0.04, 0, 0);
+    this.group.add(anal);
 
+    const pectoralDepth = bodyMetricsAt(species.shape, 0.14).depth * 0.92;
     const pectoralGeometryInstance = pectoralGeometry();
     for (const side of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(0.19, -0.015, side * 0.135);
-      pivot.rotation.x = side * 0.85;
+      pivot.position.set(0.14, -0.03, side * pectoralDepth);
+      pivot.rotation.x = -side * 0.95;
       const fin = new THREE.Mesh(pectoralGeometryInstance, finMaterial);
+      fin.castShadow = true;
       pivot.add(fin);
       this.pectoralPivots.push(pivot);
       this.group.add(pivot);
@@ -275,16 +393,25 @@ export class Fish {
     this.tailPivot.rotation.z = Math.sin(swim * 0.5) * (this.resting ? 0.008 : 0.035);
     for (let index = 0; index < this.pectoralPivots.length; index += 1) {
       const side = index === 0 ? -1 : 1;
-      this.pectoralPivots[index].rotation.x = side * (0.85 + Math.sin(swim * 1.35 + index) * finAmplitude);
+      this.pectoralPivots[index].rotation.x = -side * (0.85 + Math.sin(swim * 1.35 + index) * finAmplitude);
     }
+    this.animateBody(swim, tailAmplitude);
     return null;
   }
 
   tryConsumeFood(food: FoodPelletState, radiusSquared = 0.075): boolean {
-    const dx = food.x - this.group.position.x;
+    const centerDx = food.x - this.group.position.x;
+    const centerDy = food.y - this.group.position.y;
+    const centerDz = food.z - this.group.position.z;
+    if (centerDx * centerDx + centerDy * centerDy + centerDz * centerDz <= radiusSquared) return true;
+
+    const mouthOffset = (this.species.shape === 'corydoras' ? 0.54 : 0.48) * this.group.scale.x;
+    const mouthX = this.group.position.x + Math.cos(this.turnAngle) * mouthOffset;
+    const mouthZ = this.group.position.z - Math.sin(this.turnAngle) * mouthOffset;
+    const dx = food.x - mouthX;
     const dy = food.y - this.group.position.y;
-    const dz = food.z - this.group.position.z;
-    return dx * dx + dy * dy + dz * dz <= radiusSquared;
+    const dz = food.z - mouthZ;
+    return dx * dx + dy * dy + dz * dz <= radiusSquared * 0.6;
   }
 
   setGrowthScale(scale: number): void {
@@ -302,8 +429,9 @@ export class Fish {
   stabilizeVisuals(): void {
     this.tailPivot.rotation.set(0, 0, 0);
     for (let index = 0; index < this.pectoralPivots.length; index += 1) {
-      this.pectoralPivots[index].rotation.x = index === 0 ? -0.85 : 0.85;
+      this.pectoralPivots[index].rotation.x = index === 0 ? 0.85 : -0.85;
     }
+    this.animateBody(this.phase, 0);
   }
 
   reset(rng: () => number): void {
@@ -332,50 +460,71 @@ export class Fish {
     disposeObject3D(this.group, false);
   }
 
+  private animateBody(swim: number, amplitude: number): void {
+    if (!this.bodyMesh || !this.bodyBasePositions) return;
+    const positions = this.bodyMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const base = this.bodyBasePositions;
+    const bend = amplitude * 0.12;
+    const wave = Math.sin(swim - 0.8);
+    for (let index = 0; index < positions.count; index += 1) {
+      const offset = index * 3;
+      const x = base[offset];
+      const rearFactor = THREE.MathUtils.clamp((0.18 - x) / 0.76, 0, 1);
+      positions.setZ(index, base[offset + 2] + wave * bend * rearFactor * rearFactor);
+    }
+    positions.needsUpdate = true;
+    const tailFactor = THREE.MathUtils.clamp((0.18 - this.tailPivot.position.x) / 0.76, 0, 1);
+    this.tailPivot.position.z = wave * bend * tailFactor * tailFactor;
+  }
+
   private addEye(side: number): void {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 8), this.assets.eye);
-    eye.position.set(0.36, 0.065, side * 0.12);
+    const eyeDepth = bodyMetricsAt(this.species.shape, 0.35).depth * 0.9;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 8), this.assets.eye);
+    eye.position.set(0.35, 0.062, side * eyeDepth);
     this.group.add(eye);
 
     const iris = new THREE.Mesh(
-      new THREE.SphereGeometry(0.021, 10, 6),
+      new THREE.SphereGeometry(0.017, 10, 6),
       this.assets.iris,
     );
     iris.scale.z = 0.35;
-    iris.position.set(0.368, 0.066, side * 0.148);
+    iris.position.set(0.357, 0.063, side * (eyeDepth + 0.021));
     this.fineDetails.add(iris);
 
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 4), this.assets.eyeGlint);
-    glint.position.set(0.376, 0.077, side * 0.158);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 4), this.assets.eyeGlint);
+    glint.position.set(0.363, 0.072, side * (eyeDepth + 0.029));
     this.fineDetails.add(glint);
   }
 
   private addGill(side: number): void {
     const points: THREE.Vector3[] = [];
     for (let index = 0; index <= 12; index += 1) {
-      const angle = -1.15 + index / 12 * 2.3;
-      points.push(new THREE.Vector3(
-        0.25 + Math.cos(angle) * 0.045,
-        0.015 + Math.sin(angle) * 0.105,
-        side * (0.135 + Math.sin(angle) * 0.008),
-      ));
+      const angle = -1.1 + index / 12 * 2.2;
+      const x = 0.22 + Math.cos(angle) * 0.035;
+      const y = 0.01 + Math.sin(angle) * 0.085;
+      points.push(new THREE.Vector3(x, y, side * (surfaceDepthAt(this.species.shape, x, y) + 0.004)));
     }
     const curve = new THREE.CatmullRomCurve3(points);
     this.fineDetails.add(new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 12, 0.004, 4, false),
-      this.assets.driftwood,
+      new THREE.TubeGeometry(curve, 12, 0.003, 4, false),
+      this.assets.fishLine,
     ));
   }
 
   private addLateralLine(side: number): void {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.3, 0.045, side * 0.11),
-      new THREE.Vector3(-0.05, 0.058, side * 0.147),
-      new THREE.Vector3(0.2, 0.05, side * 0.135),
-    ]);
+    const points = [
+      [-0.35, 0.03],
+      [-0.05, 0.04],
+      [0.19, 0.035],
+    ].map(([x, y]) => new THREE.Vector3(
+      x,
+      y,
+      side * (surfaceDepthAt(this.species.shape, x, y) + 0.003),
+    ));
+    const curve = new THREE.CatmullRomCurve3(points);
     this.fineDetails.add(new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 10, 0.0035, 4, false),
-      this.assets.plantStem,
+      new THREE.TubeGeometry(curve, 10, 0.0025, 4, false),
+      this.assets.fishLine,
     ));
   }
 

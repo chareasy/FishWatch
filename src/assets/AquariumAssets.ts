@@ -195,6 +195,54 @@ function scaleTexture(speciesId: FishSpeciesId): THREE.CanvasTexture {
   });
 }
 
+function scaleBumpTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 128, (context, width, height) => {
+    context.fillStyle = '#7a7a7a';
+    context.fillRect(0, 0, width, height);
+    context.lineWidth = 1.2;
+    const radius = 8;
+    for (let row = -1; row < 10; row += 1) {
+      for (let x = -12; x < width + 12; x += 16) {
+        const offset = row % 2 ? 8 : 0;
+        const centerY = row * 14;
+        context.strokeStyle = '#b8b8b8';
+        context.beginPath();
+        context.arc(x + offset, centerY, radius, 0.08, Math.PI - 0.08);
+        context.stroke();
+        context.strokeStyle = '#454545';
+        context.beginPath();
+        context.arc(x + offset, centerY + 1.5, radius, Math.PI + 0.08, Math.PI * 2 - 0.08);
+        context.stroke();
+      }
+    }
+  }, false);
+}
+
+function finRayTexture(): THREE.CanvasTexture {
+  return canvasTexture(128, 128, (context, width, height) => {
+    const gradient = context.createLinearGradient(0, 0, width, 0);
+    gradient.addColorStop(0, 'rgba(255,255,255,0.55)');
+    gradient.addColorStop(0.35, 'rgba(255,255,255,0.95)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0.72)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+    context.lineWidth = 1.4;
+    for (let index = 0; index <= 12; index += 1) {
+      const y = index / 12 * height;
+      context.strokeStyle = index % 2 === 0 ? 'rgba(255,255,255,0.95)' : 'rgba(140,160,145,0.5)';
+      context.beginPath();
+      context.moveTo(0, y);
+      context.bezierCurveTo(width * 0.35, y + 1.5, width * 0.7, y - 1.5, width, y);
+      context.stroke();
+    }
+    context.strokeStyle = 'rgba(255,255,255,0.8)';
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(0, height / 2, height * 0.48, -Math.PI / 2, Math.PI / 2);
+    context.stroke();
+  }, false);
+}
+
 function causticTexture(): THREE.CanvasTexture {
   const random = createSeededRandom(307);
   return canvasTexture(512, 512, (context, width, height) => {
@@ -385,6 +433,11 @@ export class AquariumAssets {
   readonly iris = this.material(new THREE.MeshStandardMaterial({
     color: '#b6a15b', roughness: 0.28, metalness: 0.18,
   }));
+  readonly fishLine = this.material(new THREE.MeshStandardMaterial({
+    color: '#2a3a36', roughness: 0.5, metalness: 0.05,
+  }));
+  private readonly fishScaleBump = this.track(scaleBumpTexture());
+  private readonly fishFinRays = this.track(finRayTexture());
   readonly fishBody = new Map<FishSpeciesId, THREE.MeshPhysicalMaterial>();
   readonly fishFin = new Map<FishSpeciesId, THREE.MeshPhysicalMaterial>();
 
@@ -402,21 +455,24 @@ export class AquariumAssets {
       const species = FISH_SPECIES[speciesId];
       this.fishBody.set(speciesId, this.material(new THREE.MeshPhysicalMaterial({
         map: this.track(scaleTexture(speciesId)),
-        roughness: 0.34,
-        metalness: 0.04,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.16,
-        iridescence: speciesId === 'neon-tetra' || speciesId === 'rummy-nose-tetra' ? 0.45 : 0.18,
+        bumpMap: this.fishScaleBump,
+        bumpScale: 0.008,
+        roughness: 0.46,
+        metalness: 0.02,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.3,
+        iridescence: speciesId === 'neon-tetra' || speciesId === 'rummy-nose-tetra' ? 0.3 : 0.08,
         iridescenceIOR: 1.3,
         iridescenceThicknessRange: [120, 380],
       })));
       this.fishFin.set(speciesId, this.material(new THREE.MeshPhysicalMaterial({
         color: species.finColor,
-        roughness: 0.38,
+        map: this.fishFinRays,
+        roughness: 0.5,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.82,
         depthWrite: false,
-        clearcoat: 0.35,
+        clearcoat: 0.2,
         side: THREE.DoubleSide,
       })));
     }

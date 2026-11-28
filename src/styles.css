@@ -1688,6 +1688,10 @@ h1 {
     display: none;
   }
 
+  .action-button-primary span {
+    font-size: 0.62rem;
+  }
+
   .care-button,
   .selection-actions button,
   .history-actions button,
@@ -1897,6 +1901,10 @@ h1 {
   backdrop-filter: blur(14px);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
   text-align: center;
+  pointer-events: none;
+}
+
+.empty-state-hint button {
   pointer-events: auto;
 }
 
@@ -2071,8 +2079,12 @@ h1 {
 
 @media (max-width: 760px), (pointer: coarse) {
   .empty-state-hint {
+    right: calc(184px + 28px);
     bottom: 96px;
+    left: max(12px, env(safe-area-inset-left));
+    width: auto;
     padding: 12px 14px;
+    transform: none;
   }
 
   .tutorial-card {
@@ -2086,6 +2098,38 @@ h1 {
 
   .volume-setting {
     grid-template-columns: 64px 1fr 40px;
+  }
+}
+
+@media (max-width: 360px) {
+  .empty-state-hint p {
+    display: none;
+  }
+
+  .action-bar {
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .action-button {
+    gap: 4px;
+    padding: 0 4px;
+  }
+
+  .action-button-primary span {
+    font-size: 0.58rem;
+  }
+
+  .action-button-utility {
+    width: 38px;
+    min-width: 38px;
+    flex-basis: 38px;
+  }
+
+  #mute-button {
+    width: 44px;
+    min-width: 44px;
+    flex-basis: 44px;
   }
 }
 
