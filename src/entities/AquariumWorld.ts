@@ -362,8 +362,10 @@ export class AquariumWorld {
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    return new THREE.Points(geometry, this.own(new THREE.PointsMaterial({
+    const particles = new THREE.Points(geometry, this.own(new THREE.PointsMaterial({
       color: '#d5dfc4', size: 0.012, transparent: true, opacity: 0.3, depthWrite: false,
     })));
+    particles.name = 'suspended-particles';
+    return particles;
   }
 }

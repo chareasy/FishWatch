@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { AquariumAssets } from './AquariumAssets';
+import { DECOR_DEFINITIONS } from '../game/config';
+import type { DecorKind } from '../game/config';
+import { createSeededRandom } from '../utils/random';
+
+export type DecorAssetId = DecorKind | 'moss-rock' | 'branch-arch' | 'fern' | 'anubias-gold' | 'river-stone';
+
+function rockGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(1, 2);
+  const positions = geometry.attributes.position;
+  for (let index = 0; index < positions.count; index += 1) {
+    const x = positions.getX(index);
+    const y = positions.getY(index);
+    const z = positions.getZ(index);
+    const distortion = 0.9 + Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 0.09;
+    positions.setXYZ(index, x * distortion, y * distortion, z * distortion);
+  }
+  geometry.computeVertexNormals();
+  const colors = new Float32Array(positions.count * 3);
+  const color = new THREE.Color();
+  for (let index = 0; index < positions.count; index += 1) {
+    const variation = Math.sin(
+      positions.getX(index) * 9.7 + positions.getY(index) * 15.3 + positions.getZ(index) * 21.1,
+    ) * 0.12;
+    const shade = 0.82 + variation + positions.getY(index) * 0.08;
+    color.setRGB(shade, shade * 1.02, shade * 0.93);
+    colors[index * 3] = color.r;
+    colors[index * 3 + 1] = color.g;
+    colors[index * 3 + 2] = color.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+function driftwoodGeometry(): THREE.BufferGeometry {
+  const branches: THREE.BufferGeometry[] = [];
+  const paths = [
+    [[-0.58, 0.13, 0], [-0.25, 0.25, 0.03], [0.12, 0.28, -0.02], [0.52, 0.48, 0.02]],
+    [[-0.16, 0.24, 0.02], [-0.06, 0.52, -0.04], [0.12, 0.81, -0.08]],
+    [[0.14, 0.29, -0.01], [0.32, 0.56, 0.04], [0.5, 0.72, 0.09]],
+    [[-0.37, 0.19, 0.02], [-0.48, 0.42, 0.08], [-0.62, 0.54, 0.12]],
+    [[0.35, 0.38, 0.03], [0.5, 0.3, 0.18], [0.64, 0.34, 0.23]],
+    [[-0.48, 0.15, 0], [-0.58, 0.1, 0.18], [-0.72, 0.09, 0.26]],
+  ];
+  for (let index = 0; index < paths.length; index += 1) {
+    const points = paths[index].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    const curve = new THREE.CatmullRomCurve3(points);
+    const radius = index === 0 ? 0.085 : 0.035 + index * 0.004;
+    const tube = new THREE.TubeGeometry(curve, 12, radius, 7, false);
+    const positions = tube.attributes.position;
+    for (let ring = 0; ring <= 12; ring += 1) {
+      const t = ring / 12;
+      const center = curve.getPointAt(t);
+      const taper = 1 - t * 0.62;
+      for (let side = 0; side <= 7; side += 1) {
+        const vertex = ring * 8 + side;
+        positions.setXYZ(
+          vertex,
+          center.x + (positions.getX(vertex) - center.x) * taper,
+          center.y + (positions.getY(vertex) - center.y) * taper,
+          center.z + (positions.getZ(vertex) - center.z) * taper,
+        );
+      }
+    }
+    tube.computeVertexNormals();
+    branches.push(tube);
+    for (const [t, scale] of [[0, 1], [1, 0.38]] as const) {
+      const cap = new THREE.SphereGeometry(radius * scale, 8, 6);
+      cap.translate(curve.getPointAt(t).x, curve.getPointAt(t).y, curve.getPointAt(t).z);
+      branches.push(cap);
+    }
+  }
+  const merged = mergeGeometries(branches);
+  for (const branch of branches) branch.dispose();
+  if (!merged) throw new Error('Unable to merge driftwood geometry');
+  return merged;
+}
+
+function leafGeometry(): THREE.BufferGeometry {
+  const segments = 9;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let index = 0; index <= segments; index += 1) {
+    const t = index / segments;
+    const width = Math.sin(t * Math.PI) * 0.085 + 0.003;
+    const bend = t * t * 0.16;
+    positions.push(-width, t, bend, width, t, bend);
+    uvs.push(0, t, 1, t);
+    if (index < segments) {
+      const offset = index * 2;
+      indices.push(offset, offset + 1, offset + 2, offset + 1, offset + 3, offset + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createPlant(group: THREE.Group, assets: AquariumAssets, height: number, seed: number, gold = false): void {
+  const random = createSeededRandom(seed);
+  const stems = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.009, 0.015, 1, 5),
+    assets.plantStem,
+    6,
+  );
+  const leaves = new THREE.InstancedMesh(
+    leafGeometry(),
+    gold ? assets.plantLeafGold : assets.plantLeaf,
+    24,
+  );
+  const transform = new THREE.Object3D();
+  for (let index = 0; index < stems.count; index += 1) {
+    const angle = index / stems.count * Math.PI * 2;
+    const stemHeight = height * (0.68 + random() * 0.38);
+    transform.position.set(Math.cos(angle) * 0.07, stemHeight / 2, Math.sin(angle) * 0.07);
+    transform.rotation.set(Math.sin(angle) * 0.09, angle, Math.cos(angle) * 0.1);
+    transform.scale.set(1, stemHeight, 1);
+    transform.updateMatrix();
+    stems.setMatrixAt(index, transform.matrix);
+  }
+  for (let index = 0; index < leaves.count; index += 1) {
+    const angle = index * 2.39996;
+    const level = 0.24 + (index % 6) / 6 * 0.7;
+    transform.position.set(Math.cos(angle) * 0.055, height * level, Math.sin(angle) * 0.055);
+    transform.rotation.set(0.25 + random() * 0.4, angle, 0.55 + random() * 0.65);
+    const scale = 0.48 + random() * 0.36;
+    transform.scale.set(scale * (gold ? 1.8 : 1), height * (0.32 + random() * 0.15), scale);
+    transform.updateMatrix();
+    leaves.setMatrixAt(index, transform.matrix);
+  }
+  leaves.castShadow = true;
+  leaves.receiveShadow = true;
+  group.add(stems, leaves);
+}
+
+export function createDecorModel(kind: DecorKind, assets: AquariumAssets, seed = 527): THREE.Group {
+  const group = new THREE.Group();
+  group.userData.decorKind = kind;
+  const definition = DECOR_DEFINITIONS[kind];
+  if (kind === 'rock') {
+    const geometry = rockGeometry();
+    const rock = new THREE.Mesh(geometry, assets.rock);
+    rock.position.y = definition.height * 0.43;
+    rock.scale.set(definition.width * 0.54, definition.height * 0.56, definition.depth * 0.58);
+    rock.rotation.set(0.12, 0.35, 0.08);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    group.add(rock);
+    const pebble = new THREE.Mesh(geometry, assets.rock);
+    pebble.scale.set(definition.width * 0.25, definition.height * 0.22, definition.depth * 0.27);
+    pebble.position.set(definition.width * 0.28, definition.height * 0.12, definition.depth * 0.16);
+    pebble.rotation.y = 1.4;
+    pebble.castShadow = true;
+    group.add(pebble);
+  } else if (kind === 'driftwood') {
+    const wood = new THREE.Mesh(driftwoodGeometry(), assets.driftwood);
+    wood.scale.set(definition.width / 1.35, definition.height / 0.9, definition.depth / 0.55);
+    wood.castShadow = true;
+    wood.receiveShadow = true;
+    group.add(wood);
+  } else if (kind === 'stone-cave') {
+    const interior = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10), assets.cabinet);
+    interior.scale.set(0.72, 0.56, 0.62);
+    interior.position.y = 0.27;
+    group.add(interior);
+    const geometry = rockGeometry();
+    const stones: Array<[number, number, number, number, number, number]> = [
+      [-0.34, 0.25, 0, 0.34, 0.46, 0.4],
+      [0.34, 0.25, 0, 0.34, 0.46, 0.4],
+      [0, 0.55, -0.02, 0.52, 0.28, 0.42],
+    ];
+    for (const [x, y, z, sx, sy, sz] of stones) {
+      const stone = new THREE.Mesh(geometry, assets.rock);
+      stone.position.set(x, y, z);
+      stone.scale.set(sx, sy, sz);
+      stone.rotation.set(0.08, x * 2, x * 0.2);
+      stone.castShadow = true;
+      stone.receiveShadow = true;
+      group.add(stone);
+    }
+  } else {
+    createPlant(group, assets, definition.height, seed, kind === 'anubias');
+  }
+  return group;
+}
+
+export function createDecorAsset(id: DecorAssetId, assets: AquariumAssets, seed = 527): THREE.Group {
+  if (id === 'moss-rock') {
+    const group = new THREE.Group();
+    const rock = new THREE.Mesh(rockGeometry(), assets.mossStone);
+    rock.scale.set(0.72, 0.42, 0.56);
+    rock.position.y = 0.32;
+    rock.rotation.set(0.08, 0.4, -0.05);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    group.add(rock);
+    const moss = new THREE.Mesh(rockGeometry(), assets.mossStone);
+    moss.scale.set(0.38, 0.1, 0.3);
+    moss.position.set(-0.12, 0.62, 0.02);
+    group.add(moss);
+    return group;
+  }
+  if (id === 'branch-arch') {
+    const group = new THREE.Group();
+    const geometry = driftwoodGeometry();
+    for (const side of [-1, 1]) {
+      const branch = new THREE.Mesh(geometry, assets.driftwood);
+      branch.scale.set(0.82, 0.9, 0.82);
+      branch.rotation.z = side * 0.68;
+      branch.position.set(side * 0.38, 0.12, 0);
+      branch.castShadow = true;
+      group.add(branch);
+    }
+    return group;
+  }
+  if (id === 'fern') {
+    const group = new THREE.Group();
+    createPlant(group, assets, 1.15, seed);
+    group.scale.set(1.45, 1, 1.45);
+    return group;
+  }
+  if (id === 'anubias-gold') {
+    const group = new THREE.Group();
+    createPlant(group, assets, 0.72, seed, true);
+    return group;
+  }
+  if (id === 'river-stone') {
+    const group = new THREE.Group();
+    const stone = new THREE.Mesh(rockGeometry(), assets.rock);
+    stone.scale.set(0.78, 0.24, 0.52);
+    stone.position.y = 0.2;
+    stone.rotation.y = seed * 0.001;
+    stone.castShadow = true;
+    stone.receiveShadow = true;
+    group.add(stone);
+    return group;
+  }
+  return createDecorModel(id, assets, seed);
+}

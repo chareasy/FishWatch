@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 
+import type { AudioDiagnostics } from './assets/GameAudio';
 import type { DecorKind, FishSpeciesId } from './game/config';
 import type { CollectionEvent, GrowthStage } from './game/types';
 
@@ -98,6 +99,7 @@ interface ThreeGameTestHooks {
 
 declare global {
   interface Window {
+    __FISHWATCH_AUDIO_DIAGNOSTICS__?: AudioDiagnostics;
     __THREE_GAME_DIAGNOSTICS__?: ThreeGameDiagnostics;
     __THREE_GAME_TEST_HOOKS__?: ThreeGameTestHooks;
   }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AquariumAssets } from '../assets/AquariumAssets';
+import { GameAudio } from '../assets/GameAudio';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
@@ -28,6 +29,7 @@ export class Game {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   private readonly state: GameState;
   private readonly saveSystem = new SaveSystem();
+  private readonly audio = new GameAudio();
   private environmentTarget!: THREE.WebGLRenderTarget;
   private world!: AquariumWorld;
   private decorField!: DecorField;
@@ -64,6 +66,9 @@ export class Game {
   private initialized = false;
   private ready = false;
   private disposed = false;
+  private ambienceStarted = false;
+  private audioPaused = false;
+  private lastGulpSoundAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -155,6 +160,7 @@ export class Game {
     this.disposed = true;
     if (this.initialized) this.save();
     this.loop?.stop();
+    this.audio.dispose();
     this.input?.dispose();
     this.placement?.dispose();
     this.hud?.dispose();
@@ -257,7 +263,14 @@ export class Game {
           schoolNeighbors,
           snapshot.decor,
         );
-      if (eatenId) this.state.consumeFood(eatenId, fishState.id);
+      if (eatenId) {
+        this.state.consumeFood(eatenId, fishState.id);
+        const now = performance.now();
+        if (now - this.lastGulpSoundAt > 180) {
+          this.audio.playSfx('fish-gulp');
+          this.lastGulpSoundAt = now;
+        }
+      }
     }
     this.foodPellets.sync(snapshot.food);
     this.observeCollectionEvents();
@@ -268,6 +281,7 @@ export class Game {
   }
 
   private handleIntent(intent: GameIntent): void {
+    this.ensureAudio();
     if (intent.type === 'toggle-management') {
       this.setManagementOpen(!this.managementOpen);
     } else if (intent.type === 'close-management') {
@@ -287,6 +301,7 @@ export class Game {
     } else if (intent.type === 'save-photo') {
       const photo = this.state.addPhoto(intent.image);
       if (photo) {
+        this.audio.playSfx('photo-shutter');
         this.save();
         this.hud.showFeedback(`已收藏「${photo.name}」，共 ${this.state.getSnapshot().collection.photos.length} 张。`);
       } else {
@@ -342,12 +357,15 @@ export class Game {
       this.hud.toggleUi();
     } else if (intent.type === 'feed') {
       const result = this.state.feed(this.rng);
+      if (result.ok) this.audio.playSfx('feed-sprinkle');
       this.hud.showFeedback(result.ok ? '已撒下 5 粒饲料，鱼儿正在过来。' : '投喂冷却中，请稍等。');
     } else if (intent.type === 'maintain-filter') {
       const result = this.state.maintainFilter();
+      if (result.ok) this.audio.playSfx('filter-start');
       this.hud.showFeedback(result.ok ? '过滤已维护，水质提升 8%。' : '过滤正在恢复，请稍等。');
     } else if (intent.type === 'change-water') {
       const result = this.state.changeWater();
+      if (result.ok) this.audio.playSfx('water-pour');
       this.hud.showFeedback(result.ok ? '已完成 25% 换水，水质提升 25%。' : '刚换过水，请稍等。');
     } else if (intent.type === 'toggle-decor') {
       this.setDecorOpen(!this.decorOpen);
@@ -371,6 +389,7 @@ export class Game {
         this.placement.setTool(null);
         this.placement.select(this.selectedDecorId);
         this.syncDecor();
+        this.audio.playSfx('decor-place');
         this.hud.showFeedback('素材已放置，可继续摆放或拖动调整。');
       } else {
         this.hud.showFeedback(this.placementError(result.reason));
@@ -413,8 +432,27 @@ export class Game {
       this.save();
       this.hud.showFeedback('已重新开始，水景与养成进度已重置。');
     }
+    this.syncAudioPause();
     this.hud.update(this.state.getSnapshot());
     this.publishDiagnostics();
+  }
+
+  private ensureAudio(): void {
+    void this.audio.unlock().then((unlocked) => {
+      if (unlocked) this.syncAudioPause();
+    });
+  }
+
+  private syncAudioPause(): void {
+    const paused = this.state.getSnapshot().paused || this.screenshotPaused || document.hidden;
+    if (paused !== this.audioPaused) {
+      this.audioPaused = paused;
+      this.audio.setPaused(paused);
+    }
+    if (!paused && this.audio.getDiagnostics().unlocked && !this.ambienceStarted) {
+      this.ambienceStarted = true;
+      this.audio.playAmbience('planted-tank');
+    }
   }
 
   private setManagementOpen(open: boolean): void {
@@ -528,6 +566,7 @@ export class Game {
       if (captureVersion !== this.photoCaptureVersion || !this.photoMode) return false;
       const photo = this.state.addPhoto(image, metadata);
       if (!photo) throw new Error('Photo is too large');
+      this.audio.playSfx('photo-shutter');
       this.save();
       this.setPhotoMode(false);
       this.setCollectionOpen(true);
@@ -572,6 +611,7 @@ export class Game {
     if (!latest || latest.id === this.observedEventId) return;
     this.observedEventId = latest.id;
     if (latest.type === 'growth' && latest.speciesId && latest.stage) {
+      this.audio.playSfx('growth-chime');
       this.hud.showFeedback(`${FISH_SPECIES[latest.speciesId].name}已成长为${GROWTH_STAGE_LABELS[latest.stage]}。`);
     } else if (latest.type === 'unlock' && latest.decorKind) {
       this.hud.showFeedback(`装饰解锁：${DECOR_DEFINITIONS[latest.decorKind].name}。`);
@@ -729,6 +769,7 @@ export class Game {
   }
 
   private readonly onVisibilityChange = () => {
+    this.syncAudioPause();
     if (document.visibilityState === 'hidden') this.save();
   };
 

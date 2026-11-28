@@ -263,6 +263,45 @@ export class AquariumAssets {
     roughness: 0.92,
     vertexColors: true,
   }));
+  readonly mossStone = this.material(new THREE.MeshStandardMaterial({
+    map: this.rockMap,
+    bumpMap: this.rockBump,
+    bumpScale: 0.075,
+    color: '#667353',
+    roughness: 0.98,
+    vertexColors: true,
+  }));
+  readonly basalt = this.material(new THREE.MeshStandardMaterial({
+    color: '#353d3b',
+    bumpMap: this.rockBump,
+    bumpScale: 0.085,
+    roughness: 0.84,
+  }));
+  readonly ceramic = this.material(new THREE.MeshPhysicalMaterial({
+    color: '#d8d1b8',
+    roughness: 0.24,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.12,
+  }));
+  readonly shell = this.material(new THREE.MeshPhysicalMaterial({
+    color: '#d9c9a6',
+    roughness: 0.32,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.16,
+    iridescence: 0.18,
+    iridescenceIOR: 1.3,
+  }));
+  readonly brushedMetal = this.material(new THREE.MeshStandardMaterial({
+    color: '#9da8a2',
+    metalness: 0.92,
+    roughness: 0.31,
+  }));
+  readonly resin = this.material(new THREE.MeshPhysicalMaterial({
+    color: '#5b3b24',
+    roughness: 0.2,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+  }));
   readonly driftwood = this.material(new THREE.MeshStandardMaterial({
     map: this.woodMap,
     bumpMap: this.woodBump,
@@ -275,6 +314,14 @@ export class AquariumAssets {
     sheen: 0.45,
     sheenColor: new THREE.Color('#b5cf7b'),
     sheenRoughness: 0.7,
+    side: THREE.DoubleSide,
+  }));
+  readonly plantLeafGold = this.material(new THREE.MeshPhysicalMaterial({
+    color: '#9b9b58',
+    roughness: 0.46,
+    sheen: 0.5,
+    sheenColor: new THREE.Color('#d8cb83'),
+    sheenRoughness: 0.65,
     side: THREE.DoubleSide,
   }));
   readonly plantStem = this.material(new THREE.MeshStandardMaterial({
