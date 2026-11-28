@@ -55,6 +55,7 @@ export class AquariumWorld {
   private gravelMesh: THREE.InstancedMesh | null = null;
   private lampOn = true;
   private lampBrightness = 0.8;
+  private lampGroup: THREE.Group | null = null;
 
   constructor(
     private readonly tank: TankDefinition,
@@ -64,6 +65,7 @@ export class AquariumWorld {
     this.group.add(this.createCabinet());
     this.group.add(this.createBackdrop());
     this.group.add(this.createTankFrame());
+    this.group.add(this.createLamp());
     this.group.add(this.createSubstrate());
     this.group.add(this.createGravel());
     this.water = this.createWater();
@@ -141,16 +143,28 @@ export class AquariumWorld {
   setLampOn(on: boolean): void {
     this.lampOn = on;
     this.updateCaustics();
+    this.updateLampVisual();
   }
 
   setLampBrightness(brightness: number): void {
     this.lampBrightness = THREE.MathUtils.clamp(brightness, 0, 1);
     this.updateCaustics();
+    this.updateLampVisual();
+  }
+
+  private updateLampVisual(): void {
+    if (!this.lampGroup) return;
+    this.lampGroup.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh && mesh.material instanceof THREE.MeshStandardMaterial && mesh.material.emissive) {
+        mesh.material.emissiveIntensity = this.lampOn ? this.lampBrightness * 2.5 : 0;
+      }
+    });
   }
 
   private updateCaustics(): void {
     if (this.caustics) {
-      const lampBoost = this.lampOn ? this.lampBrightness * 0.15 : 0;
+      const lampBoost = this.lampOn ? this.lampBrightness * 0.45 : 0;
       this.caustics.material.opacity = 0.08 + this.daylight * 0.1 + lampBoost;
     }
   }
@@ -304,6 +318,54 @@ export class AquariumWorld {
       frame.add(reflection);
     }
     return frame;
+  }
+
+  private createLamp(): THREE.Group {
+    const lamp = new THREE.Group();
+    const lampMaterial = this.own(new THREE.MeshStandardMaterial({
+      color: '#2a2a2a', roughness: 0.6, metalness: 0.4,
+    }));
+    const bulbMaterial = this.own(new THREE.MeshStandardMaterial({
+      color: '#fff8e7', emissive: '#fff4d6', emissiveIntensity: 0.8,
+      roughness: 0.3, metalness: 0.1,
+    }));
+
+    const lampWidth = this.tank.width * 0.85;
+    const lampDepth = this.tank.depth * 0.45;
+    const lampHeight = 0.18;
+    const lampY = this.tank.height + 0.15;
+
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(lampWidth, lampHeight, lampDepth),
+      lampMaterial,
+    );
+    body.position.y = lampY;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    lamp.add(body);
+
+    const bulb = new THREE.Mesh(
+      new THREE.BoxGeometry(lampWidth * 0.92, 0.04, lampDepth * 0.85),
+      bulbMaterial,
+    );
+    bulb.position.y = lampY - lampHeight / 2 - 0.02;
+    lamp.add(bulb);
+
+    const mountMaterial = this.own(new THREE.MeshStandardMaterial({
+      color: '#1a1a1a', roughness: 0.5, metalness: 0.6,
+    }));
+    for (const x of [-lampWidth / 2 - 0.04, lampWidth / 2 + 0.04]) {
+      const mount = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.12, lampDepth * 0.6),
+        mountMaterial,
+      );
+      mount.position.set(x, lampY - 0.06, 0);
+      mount.castShadow = true;
+      lamp.add(mount);
+    }
+
+    this.lampGroup = lamp;
+    return lamp;
   }
 
   private createSubstrate(): THREE.Group {

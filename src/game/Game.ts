@@ -68,6 +68,7 @@ export class Game {
   private hemisphereLight: THREE.HemisphereLight | null = null;
   private fillLight: THREE.DirectionalLight | null = null;
   private aquariumLight: THREE.SpotLight | null = null;
+  private lampLight: THREE.SpotLight | null = null;
   private currentDayNight: DayNightState | null = null;
   private frame = 0;
   private hudAccumulator = 0;
@@ -138,6 +139,8 @@ export class Game {
     this.createLighting();
     this.world = new AquariumWorld(this.state.activeTank, this.assets);
     this.world.setSubstrate(this.state.getSnapshot().substrate);
+    this.world.setLampOn(this.lampOn);
+    this.world.setLampBrightness(this.lampBrightness);
     this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
@@ -665,6 +668,12 @@ export class Game {
     this.world.setReducedMotion(this.reducedMotion);
     this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
     this.world.setSubstrate(this.state.getSnapshot().substrate);
+    this.world.setLampOn(this.lampOn);
+    this.world.setLampBrightness(this.lampBrightness);
+    if (this.lampLight) {
+      const tankHeight = this.state.activeTank.height;
+      this.lampLight.position.set(0, tankHeight + 2, 0);
+    }
     this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group);
   }
@@ -814,9 +823,12 @@ export class Game {
     }
     if (this.aquariumLight) {
       const baseIntensity = 2 + daylight * 8;
-      const manualIntensity = this.lampOn ? this.lampBrightness * 34 : 0;
-      this.aquariumLight.intensity = baseIntensity + manualIntensity;
+      this.aquariumLight.intensity = baseIntensity;
       this.aquariumLight.color.copy(NIGHT_SPOT).lerp(DAY_SPOT, daylight);
+    }
+    if (this.lampLight) {
+      const lampIntensity = this.lampOn ? this.lampBrightness * 120 : 0;
+      this.lampLight.intensity = lampIntensity;
     }
 
     (this.scene.background as THREE.Color).copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
@@ -854,11 +866,23 @@ export class Game {
     this.fillLight = fill;
     this.scene.add(fill);
 
-    const aquariumLight = new THREE.SpotLight('#d8f0df', 34, 18, 0.68, 0.75, 2);
+    const aquariumLight = new THREE.SpotLight('#d8f0df', 10, 18, 0.68, 0.75, 2);
     aquariumLight.position.set(0, 8, 1);
     aquariumLight.target.position.set(0, 0, 0);
     this.aquariumLight = aquariumLight;
     this.scene.add(aquariumLight, aquariumLight.target);
+
+    const lampLight = new THREE.SpotLight('#fff4d6', 0, 20, 0.95, 0.4, 1.2);
+    const tankHeight = this.state.activeTank.height;
+    lampLight.position.set(0, tankHeight + 2, 0);
+    lampLight.target.position.set(0, 0, 0);
+    lampLight.castShadow = true;
+    lampLight.shadow.mapSize.set(1024, 1024);
+    lampLight.shadow.camera.near = 1;
+    lampLight.shadow.camera.far = 25;
+    lampLight.shadow.bias = -0.0003;
+    this.lampLight = lampLight;
+    this.scene.add(lampLight, lampLight.target);
   }
 
   private installTestHooks(): void {
