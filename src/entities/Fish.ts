@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AquariumAssets } from '../assets/AquariumAssets';
+import { DECOR_DEFINITIONS } from '../game/config';
 import type { FishSpeciesDefinition, TankDefinition } from '../game/config';
 import type { DecorPlacementState, FoodPelletState } from '../game/types';
 import { calculateSchoolingSteering } from '../systems/Schooling';
@@ -90,7 +91,12 @@ export class Fish {
     return this.group.position;
   }
 
+  get isResting(): boolean {
+    return this.resting;
+  }
+
   private readonly target = new THREE.Vector3();
+  private readonly restAnchor = new THREE.Vector3();
   private readonly desiredVelocity = new THREE.Vector3();
   private readonly wanderDirection = new THREE.Vector3();
   private readonly steering = new THREE.Vector3();
@@ -101,6 +107,9 @@ export class Fish {
   private phase: number;
   private retargetIn = 0;
   private turnAngle = 0;
+  private resting = false;
+  private restRemaining = 0;
+  private restCooldown = 0;
 
   constructor(
     private readonly species: FishSpeciesDefinition,
@@ -162,6 +171,7 @@ export class Fish {
     }
 
     this.chooseTarget(rng);
+    this.restCooldown = this.initialRestDelay(rng);
   }
 
   update(
@@ -173,9 +183,21 @@ export class Fish {
     decor: readonly DecorPlacementState[] = [],
   ): string | null {
     if (deltaSeconds <= 0) return null;
-    this.retargetIn -= deltaSeconds;
-    if (this.retargetIn <= 0 && !nearestFood) {
-      this.chooseTarget(this.random);
+    this.restCooldown = Math.max(0, this.restCooldown - deltaSeconds);
+    if (nearestFood) {
+      if (this.resting) this.wake(false);
+    } else if (this.resting) {
+      this.restRemaining -= deltaSeconds;
+      if (this.restRemaining <= 0) this.wake(true);
+    } else if (this.restCooldown <= 0) {
+      this.beginRest(decor);
+    }
+
+    if (!this.resting) {
+      this.retargetIn -= deltaSeconds;
+      if (this.retargetIn <= 0 && !nearestFood) {
+        this.chooseTarget(this.random);
+      }
     }
 
     if (nearestFood) {
@@ -184,11 +206,14 @@ export class Fish {
         this.chooseTarget(this.random);
         return nearestFood.id;
       }
+    } else if (this.resting) {
+      if (this.species.behavior !== 'schooling') this.target.copy(this.restAnchor);
     } else if (this.group.position.distanceToSquared(this.target) < 0.04) {
       this.chooseTarget(this.random);
     }
 
     this.wanderDirection.copy(this.target).sub(this.group.position).normalize();
+    const restSpeedFactor = this.resting ? 0.22 : 1;
     if (this.species.behavior === 'schooling' && schoolNeighbors) {
       calculateSchoolingSteering(
         this.group.position,
@@ -198,17 +223,19 @@ export class Fish {
         this.tank,
         this.steering,
       );
-      const schoolingWeight = nearestFood ? 0.38 : 1;
+      const schoolingWeight = this.resting ? 1 : nearestFood ? 0.55 : 1;
       this.desiredVelocity
         .copy(this.wanderDirection)
-        .multiplyScalar(nearestFood ? 0.82 : 0.48)
+        .multiplyScalar(this.resting ? 0.12 : nearestFood ? 0.82 : 0.48)
         .addScaledVector(this.steering, schoolingWeight)
         .normalize()
-        .multiplyScalar(speed);
+        .multiplyScalar(speed * restSpeedFactor);
+    } else if (this.resting && this.group.position.distanceToSquared(this.restAnchor) < 0.012) {
+      this.desiredVelocity.set(0, 0, 0);
     } else {
-      this.desiredVelocity.copy(this.wanderDirection).multiplyScalar(speed);
+      this.desiredVelocity.copy(this.wanderDirection).multiplyScalar(speed * restSpeedFactor);
     }
-    this.velocity.lerp(this.desiredVelocity, 1 - Math.exp(-deltaSeconds * 1.8));
+    this.velocity.lerp(this.desiredVelocity, 1 - Math.exp(-deltaSeconds * (this.resting ? 2.8 : 1.8)));
     this.group.position.addScaledVector(this.velocity, deltaSeconds);
     this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -this.tank.width / 2 + 0.45, this.tank.width / 2 - 0.45);
     this.group.position.y = THREE.MathUtils.clamp(this.group.position.y, 0.45, this.tank.height - 0.35);
@@ -222,11 +249,13 @@ export class Fish {
     this.turnAngle += angleDifference * Math.min(1, deltaSeconds * 5);
     this.group.rotation.y = this.turnAngle;
     const swim = elapsedSeconds * (6.5 + speed * 3) + this.phase;
-    this.tailPivot.rotation.y = Math.sin(swim) * (0.24 + Math.min(0.25, speed * 0.42));
-    this.tailPivot.rotation.z = Math.sin(swim * 0.5) * 0.035;
+    const tailAmplitude = this.resting ? 0.035 : 0.24 + Math.min(0.25, speed * 0.42);
+    const finAmplitude = this.resting ? 0.045 : 0.24;
+    this.tailPivot.rotation.y = Math.sin(swim) * tailAmplitude;
+    this.tailPivot.rotation.z = Math.sin(swim * 0.5) * (this.resting ? 0.008 : 0.035);
     for (let index = 0; index < this.pectoralPivots.length; index += 1) {
       const side = index === 0 ? -1 : 1;
-      this.pectoralPivots[index].rotation.x = side * (0.85 + Math.sin(swim * 1.35 + index) * 0.24);
+      this.pectoralPivots[index].rotation.x = side * (0.85 + Math.sin(swim * 1.35 + index) * finAmplitude);
     }
     return null;
   }
@@ -266,8 +295,11 @@ export class Fish {
       (rng() - 0.5) * this.tank.depth * 0.5,
     );
     this.velocity.set(0, 0, 0);
+    this.resting = false;
+    this.restRemaining = 0;
     this.setGrowthScale(this.species.adultScale * 0.62);
     this.chooseTarget(rng);
+    this.restCooldown = this.initialRestDelay(rng);
     this.stabilizeVisuals();
   }
 
@@ -320,6 +352,79 @@ export class Fish {
       new THREE.TubeGeometry(curve, 10, 0.0035, 4, false),
       this.assets.plantStem,
     ));
+  }
+
+  private initialRestDelay(rng: () => number): number {
+    if (this.species.behavior === 'bottom') return 4 + rng() * 4;
+    if (this.species.behavior === 'shy') return 5 + rng() * 5;
+    if (this.species.behavior === 'schooling') return 10 + rng() * 6;
+    return 7 + rng() * 5;
+  }
+
+  private nextRestCooldown(rng: () => number): number {
+    if (this.species.behavior === 'bottom') return 16 + rng() * 10;
+    if (this.species.behavior === 'shy') return 20 + rng() * 12;
+    if (this.species.behavior === 'schooling') return 18 + rng() * 12;
+    return 18 + rng() * 10;
+  }
+
+  private beginRest(decor: readonly DecorPlacementState[]): void {
+    this.resting = true;
+    if (this.species.behavior === 'schooling') {
+      this.restRemaining = 4 + this.random() * 3;
+      return;
+    }
+
+    const shelters = decor.filter((item) => item.kind === 'plant' || item.kind === 'anubias');
+    const prefersShelter = this.species.behavior === 'shy' || this.species.behavior === 'calm';
+    const restHeight = this.species.behavior === 'bottom'
+      ? 0.48
+      : this.species.behavior === 'shy' ? 0.78 : 0.66;
+    this.restAnchor.copy(this.group.position);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      let x: number;
+      let z: number;
+      if (prefersShelter && shelters.length > 0 && attempt < 6) {
+        const shelter = shelters[Math.floor(this.random() * shelters.length)];
+        const definition = DECOR_DEFINITIONS[shelter.kind];
+        x = shelter.x + (this.random() - 0.5) * (definition.width + 0.8);
+        z = shelter.z + (this.random() - 0.5) * (definition.depth + 0.8);
+      } else {
+        x = this.group.position.x + (this.random() - 0.5) * 1.4;
+        z = this.group.position.z + (this.random() - 0.5) * 1.4;
+      }
+      x = THREE.MathUtils.clamp(x, -this.tank.width / 2 + 0.55, this.tank.width / 2 - 0.55);
+      z = THREE.MathUtils.clamp(z, -this.tank.depth / 2 + 0.4, this.tank.depth / 2 - 0.4);
+      if (!this.isClearRestSpot(x, z, decor)) continue;
+      this.restAnchor.set(x, restHeight, z);
+      break;
+    }
+    const baseDuration = this.species.behavior === 'bottom' ? 9 : this.species.behavior === 'shy' ? 8 : 7;
+    this.restRemaining = baseDuration + this.random() * 4;
+  }
+
+  private isClearRestSpot(x: number, z: number, decor: readonly DecorPlacementState[]): boolean {
+    for (const item of decor) {
+      if (item.kind === 'plant' || item.kind === 'anubias') continue;
+      const definition = DECOR_DEFINITIONS[item.kind];
+      const dx = x - item.x;
+      const dz = z - item.z;
+      const cosine = Math.cos(item.rotation);
+      const sine = Math.sin(item.rotation);
+      const localX = cosine * dx - sine * dz;
+      const localZ = sine * dx + cosine * dz;
+      const radiusX = definition.width / 2 + 0.2;
+      const radiusZ = definition.depth / 2 + 0.2;
+      if (Math.hypot(localX / radiusX, localZ / radiusZ) < 1) return false;
+    }
+    return true;
+  }
+
+  private wake(retarget: boolean): void {
+    this.resting = false;
+    this.restRemaining = 0;
+    this.restCooldown = this.nextRestCooldown(this.random);
+    if (retarget) this.chooseTarget(this.random);
   }
 
   private chooseTarget(rng: () => number): void {

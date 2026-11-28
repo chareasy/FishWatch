@@ -771,6 +771,7 @@ export class Game {
             y: entity.velocity.y,
             z: entity.velocity.z,
           },
+          resting: entity.isResting,
           growth: growthProgressFor(fish),
           stage: growthStageFor(fish),
           comfort: fish.comfort,

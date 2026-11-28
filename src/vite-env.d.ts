@@ -25,6 +25,7 @@ interface ThreeGameDiagnostics {
     name: string;
     position: { x: number; y: number; z: number };
     velocity: { x: number; y: number; z: number };
+    resting: boolean;
     growth: number;
     stage: GrowthStage;
     comfort: number;

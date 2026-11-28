@@ -20,6 +20,7 @@ test('schooling fish stay cohesive, separated and deterministic', async ({ page 
       speciesId: fish.speciesId,
       position: fish.position,
       velocity: fish.velocity,
+      resting: fish.resting,
     }));
   });
 
@@ -71,6 +72,86 @@ test('schooling fish stay cohesive, separated and deterministic', async ({ page 
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setPausedForScreenshot(true));
   const screenshot = await page.screenshot({ fullPage: true });
   await testInfo.attach(`${testInfo.project.name}-schooling`, { body: screenshot, contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});
+
+test('fish rest naturally, wake automatically and interrupt rest to feed', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openFreshGame(page);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('six-species'));
+
+  const observed = await page.evaluate(async () => {
+    const hooks = window.__THREE_GAME_TEST_HOOKS__;
+    const seen = new Set<string>();
+    let bottomRest: { id: string; y: number } | null = null;
+    for (let step = 0; step < 35; step += 1) {
+      await hooks?.advance(1);
+      for (const fish of window.__THREE_GAME_DIAGNOSTICS__?.fish ?? []) {
+        if (!fish.resting) continue;
+        seen.add(fish.speciesId);
+        if (fish.speciesId === 'peppered-corydoras' && fish.position.y < 0.7) {
+          bottomRest = { id: fish.id, y: fish.position.y };
+        }
+      }
+      if (seen.size === 6 && bottomRest) break;
+    }
+    return { seen: [...seen], bottomRest };
+  });
+
+  expect(observed.seen.sort()).toEqual([
+    'guppy',
+    'zebra-danio',
+    'neon-tetra',
+    'rummy-nose-tetra',
+    'blue-eye-rasbora',
+    'peppered-corydoras',
+  ].sort());
+  expect(observed.bottomRest).not.toBeNull();
+
+  const restingFish = await page.evaluate(async () => {
+    const hooks = window.__THREE_GAME_TEST_HOOKS__;
+    for (let step = 0; step < 20; step += 1) {
+      const fish = window.__THREE_GAME_DIAGNOSTICS__?.fish.find((candidate) => candidate.resting);
+      if (fish) {
+        await hooks?.advance(0.75);
+        const settled = window.__THREE_GAME_DIAGNOSTICS__?.fish.find((candidate) => candidate.id === fish.id);
+        return settled ? { id: settled.id, resting: settled.resting, speed: Math.hypot(settled.velocity.x, settled.velocity.y, settled.velocity.z) } : null;
+      }
+      await hooks?.advance(1);
+    }
+    return null;
+  });
+  expect(restingFish?.resting).toBe(true);
+  expect(restingFish?.speed).toBeLessThan(0.2);
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setPausedForScreenshot(true));
+  const screenshot = await page.screenshot({ fullPage: true });
+  await testInfo.attach(`${testInfo.project.name}-resting`, { body: screenshot, contentType: 'image/png' });
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setPausedForScreenshot(false));
+
+  if (!restingFish) return;
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(14));
+  expect(await page.evaluate((id) => window.__THREE_GAME_DIAGNOSTICS__?.fish.find((fish) => fish.id === id)?.resting, restingFish.id)).toBe(false);
+
+  const beforeFeeding = await page.evaluate(async () => {
+    const hooks = window.__THREE_GAME_TEST_HOOKS__;
+    for (let step = 0; step < 35; step += 1) {
+      const resting = (window.__THREE_GAME_DIAGNOSTICS__?.fish ?? []).filter((fish) => fish.resting);
+      if (resting.length > 0) return resting.map((fish) => fish.id);
+      await hooks?.advance(1);
+    }
+    return [];
+  });
+  expect(beforeFeeding.length).toBeGreaterThan(0);
+  await page.locator('#feed-button').click();
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(0.05));
+  const afterFeeding = await page.evaluate((ids) => ({
+    foodCount: window.__THREE_GAME_DIAGNOSTICS__?.foodCount,
+    stillResting: ids.filter((id) => window.__THREE_GAME_DIAGNOSTICS__?.fish.find((fish) => fish.id === id)?.resting),
+  }), beforeFeeding);
+  expect(afterFeeding.foodCount).toBe(5);
+  expect(afterFeeding.stillResting).toEqual([]);
   expect(errors).toEqual([]);
 });
 

@@ -19,7 +19,7 @@ test('schooling separation pushes crowded fish apart', () => {
   calculateSchoolingSteering(self.position, [self, neighbor], self, [], TANKS['standard-30'], steering);
 
   expect(steering.x).toBeLessThan(-0.7);
-  expect(steering.length()).toBeCloseTo(1);
+  expect(steering.length()).toBeGreaterThan(1);
 });
 
 test('schooling cohesion and alignment pull fish toward the group heading', () => {
@@ -35,7 +35,7 @@ test('schooling cohesion and alignment pull fish toward the group heading', () =
 });
 
 test('schooling avoidance steers away from walls and solid decor', () => {
-  const wallFish = agent(2.5, 1, 0, 1, 0, 0);
+  const wallFish = agent(2.2, 1.8, 0, 1, 0, 0);
   const wallSteering = new THREE.Vector3();
   calculateSchoolingSteering(wallFish.position, [wallFish], wallFish, [], TANKS['standard-30'], wallSteering);
   expect(wallSteering.x).toBeLessThan(-0.9);
@@ -63,6 +63,36 @@ test('overlapping school members receive deterministic separation', () => {
   calculateSchoolingSteering(self.position, [self, neighbor], self, [], TANKS['standard-30'], first);
   calculateSchoolingSteering(self.position, [self, neighbor], self, [], TANKS['standard-30'], second);
 
-  expect(first.length()).toBeCloseTo(1);
+  expect(first.length()).toBeGreaterThan(0);
   expect(first.equals(second)).toBe(true);
+});
+
+test('wall avoidance builds continuously instead of jumping at its activation boundary', () => {
+  const boundary = agent(1.6501, 1.8, 0, 1, 0, 0);
+  const closer = agent(1.8, 1.8, 0, 1, 0, 0);
+  const boundarySteering = new THREE.Vector3();
+  const closerSteering = new THREE.Vector3();
+
+  calculateSchoolingSteering(boundary.position, [boundary], boundary, [], TANKS['standard-30'], boundarySteering);
+  calculateSchoolingSteering(closer.position, [closer], closer, [], TANKS['standard-30'], closerSteering);
+
+  expect(boundarySteering.x).toBeLessThan(0);
+  expect(Math.abs(boundarySteering.x)).toBeLessThan(0.01);
+  expect(closerSteering.x).toBeLessThan(boundarySteering.x);
+});
+
+test('decor avoidance builds continuously instead of jumping at its activation boundary', () => {
+  const decor = [{ id: 'stone-cave-1', kind: 'stone-cave' as const, x: 0, z: 0, rotation: 0 }];
+  const radiusX = 0.55 + 0.22;
+  const boundary = agent(radiusX * 1.6499, 0.9, 0, -1, 0, 0);
+  const closer = agent(1, 0.9, 0, -1, 0, 0);
+  const boundarySteering = new THREE.Vector3();
+  const closerSteering = new THREE.Vector3();
+
+  calculateSchoolingSteering(boundary.position, [boundary], boundary, decor, TANKS['standard-30'], boundarySteering);
+  calculateSchoolingSteering(closer.position, [closer], closer, decor, TANKS['standard-30'], closerSteering);
+
+  expect(boundarySteering.x).toBeGreaterThan(0);
+  expect(boundarySteering.x).toBeLessThan(0.01);
+  expect(closerSteering.x).toBeGreaterThan(boundarySteering.x);
 });

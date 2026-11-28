@@ -128,5 +128,5 @@ export function calculateSchoolingSteering(
     out.y += strength * 0.35;
   }
 
-  return out.normalize();
+  return out.clampLength(0, 4);
 }
