@@ -66,6 +66,14 @@
           <span class="status-dot" aria-hidden="true"></span>
           <span id="water-status">状态稳定</span>
         </div>
+        <div class="rhythm-row">
+          <span class="eyebrow">水景时间</span>
+          <div>
+            <span id="day-phase">白天</span>
+            <time id="day-clock">08:00</time>
+          </div>
+        </div>
+        <div id="behavior-status" class="behavior-status">自然巡游与休息</div>
         <div class="water-reading">
           <div>
             <span class="eyebrow">水质</span>
@@ -124,6 +132,17 @@
             <path d="M4 10a8 8 0 1 1 1.5 7M4 10V5m0 5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           <span>重置视角</span>
+        </button>
+        <button id="mute-button" class="action-button action-button-utility" type="button" title="静音或取消静音" aria-label="静音" aria-pressed="false">
+          <svg id="sound-on-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path d="M16 9c1.5 1.5 1.5 4.5 0 6M18.5 6.5c3 3 3 8 0 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <svg id="sound-off-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" hidden>
+            <path d="M4 9v6h4l5 4V5L8 9H4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path d="m17 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span id="mute-label">静音</span>
         </button>
         <button id="pause-button" class="action-button action-button-utility" type="button" title="暂停或继续游动（空格）" aria-label="暂停或继续游动" aria-pressed="false">
           <svg id="pause-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">

@@ -122,6 +122,7 @@ export type GameIntent =
   | { type: 'add-fish'; speciesId: FishSpeciesId }
   | { type: 'remove-fish'; id: string }
   | { type: 'reset-camera' }
+  | { type: 'toggle-mute' }
   | { type: 'toggle-pause' }
   | { type: 'toggle-ui' }
   | { type: 'feed' }

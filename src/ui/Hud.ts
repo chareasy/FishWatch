@@ -1,6 +1,7 @@
 import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, TANKS } from '../game/config';
 import type { DecorKind, FishSpeciesId, TankId } from '../game/config';
 import { GROWTH_STAGE_LABELS, growthProgressFor, growthStageFor } from '../game/GameState';
+import { getDayNightState } from '../game/DayNightCycle';
 import type { CollectionEvent, CollectionTab, GameIntent, GameSnapshot } from '../game/types';
 
 interface GrowthRow {
@@ -42,8 +43,15 @@ export class Hud {
   private readonly qualityFill = this.getElement('#quality-fill');
   private readonly fishCount = this.getElement('#fish-count');
   private readonly waterStatus = this.getElement('#water-status');
+  private readonly dayPhase = this.getElement('#day-phase');
+  private readonly dayClock = this.getElement('#day-clock');
+  private readonly behaviorStatus = this.getElement('#behavior-status');
   private readonly pauseButton = this.getElement<HTMLButtonElement>('#pause-button');
   private readonly pauseLabel = this.getElement('#pause-label');
+  private readonly muteButton = this.getElement<HTMLButtonElement>('#mute-button');
+  private readonly muteLabel = this.getElement('#mute-label');
+  private readonly soundOnIcon = this.getElement('#sound-on-icon');
+  private readonly soundOffIcon = this.getElement('#sound-off-icon');
   private readonly cleanViewButton = this.getElement<HTMLButtonElement>('#clean-view');
   private readonly restoreButton = this.getElement<HTMLButtonElement>('#restore-ui');
   private readonly feedButton = this.getElement<HTMLButtonElement>('#feed-button');
@@ -114,6 +122,7 @@ export class Hud {
 
   constructor(private readonly onIntent: (intent: GameIntent) => void) {
     this.getElement('#reset-camera').addEventListener('click', this.onResetCamera);
+    this.muteButton.addEventListener('click', this.onToggleMute);
     this.pauseButton.addEventListener('click', this.onPause);
     this.cleanViewButton.addEventListener('click', this.onToggleUi);
     this.restoreButton.addEventListener('click', this.onToggleUi);
@@ -156,11 +165,20 @@ export class Hud {
   update(snapshot: Readonly<GameSnapshot>): void {
     const quality = Math.round(snapshot.waterQuality);
     const tank = TANKS[snapshot.activeTankId];
+    const dayNight = getDayNightState(snapshot.elapsedSeconds);
     this.tankName.textContent = tank.name;
     this.decorTitle.textContent = `布置 ${tank.capacityLiters}L 水景`;
     this.waterValue.textContent = `${quality}%`;
     this.qualityFill.style.transform = `scaleX(${snapshot.waterQuality / 100})`;
     this.fishCount.textContent = String(snapshot.fish.length);
+    this.dayPhase.textContent = dayNight.phaseLabel;
+    this.dayClock.textContent = dayNight.clock;
+    this.app.dataset.dayPhase = dayNight.phase;
+    this.behaviorStatus.textContent = snapshot.paused
+      ? '游动已暂停'
+      : snapshot.food.length > 0
+        ? snapshot.fish.length > 0 ? '摄食反应 · 鱼群聚集' : '水中有鱼粮'
+        : '自然巡游与休息';
     this.waterStatus.textContent = snapshot.paused
       ? '游动已暂停'
       : quality < 55
@@ -184,6 +202,15 @@ export class Hud {
       : snapshot.lastSavedAt
         ? `已存档 · ${this.formatSaveTime(snapshot.lastSavedAt)}`
         : '自动存档已开启';
+  }
+
+  setMuted(muted: boolean): void {
+    const label = muted ? '取消静音' : '静音';
+    this.muteLabel.textContent = label;
+    this.muteButton.setAttribute('aria-label', label);
+    this.muteButton.setAttribute('aria-pressed', String(muted));
+    this.soundOnIcon.toggleAttribute('hidden', muted);
+    this.soundOffIcon.toggleAttribute('hidden', !muted);
   }
 
   setDecorState(open: boolean, selectedId: string | null, tool: DecorKind | null): void {
@@ -709,6 +736,7 @@ export class Hud {
   }
 
   private readonly onResetCamera = () => this.emit({ type: 'reset-camera' });
+  private readonly onToggleMute = () => this.emit({ type: 'toggle-mute' });
   private readonly onPause = () => this.emit({ type: 'toggle-pause' });
   private readonly onToggleUi = () => this.emit({ type: 'toggle-ui' });
   private readonly onFeed = () => this.emit({ type: 'feed' });

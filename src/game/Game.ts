@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AquariumAssets } from '../assets/AquariumAssets';
-import { GameAudio } from '../assets/GameAudio';
+import { GameAudio, type AmbienceId } from '../assets/GameAudio';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
@@ -11,6 +11,7 @@ import { Fish } from '../entities/Fish';
 import { FoodPellets } from '../entities/FoodPellets';
 import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTO_IMAGE_LENGTH } from './config';
 import type { DecorKind, FishSpeciesId } from './config';
+import { getDayNightState, type DayNightState } from './DayNightCycle';
 import { GROWTH_STAGE_LABELS, GameState, growthProgressFor, growthScaleFor, growthStageFor } from './GameState';
 import { SaveSystem } from './SaveSystem';
 import type { FoodPelletState, GameIntent } from './types';
@@ -22,6 +23,19 @@ import { createSeededRandom } from '../utils/random';
 const MAX_DPR = 1.75;
 const INITIAL_SEED = 20261128;
 const AUTOSAVE_INTERVAL = 10;
+const DAY_BACKGROUND = new THREE.Color('#14211f');
+const NIGHT_BACKGROUND = new THREE.Color('#071015');
+const DAY_KEY = new THREE.Color('#fff0d2');
+const NIGHT_KEY = new THREE.Color('#8fb7d8');
+const TWILIGHT_KEY = new THREE.Color('#ffc58e');
+const DAY_SKY = new THREE.Color('#dceade');
+const NIGHT_SKY = new THREE.Color('#68879b');
+const DAY_GROUND = new THREE.Color('#26332c');
+const NIGHT_GROUND = new THREE.Color('#101b20');
+const DAY_FILL = new THREE.Color('#9fcac5');
+const NIGHT_FILL = new THREE.Color('#52778c');
+const DAY_SPOT = new THREE.Color('#d8f0df');
+const NIGHT_SPOT = new THREE.Color('#7fa9c4');
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -48,6 +62,10 @@ export class Game {
   private rng = createSeededRandom(INITIAL_SEED);
   private simulationSeed = INITIAL_SEED;
   private keyLight: THREE.DirectionalLight | null = null;
+  private hemisphereLight: THREE.HemisphereLight | null = null;
+  private fillLight: THREE.DirectionalLight | null = null;
+  private aquariumLight: THREE.SpotLight | null = null;
+  private currentDayNight: DayNightState | null = null;
   private frame = 0;
   private hudAccumulator = 0;
   private autosaveAccumulator = 0;
@@ -66,7 +84,7 @@ export class Game {
   private initialized = false;
   private ready = false;
   private disposed = false;
-  private ambienceStarted = false;
+  private currentAmbienceId: AmbienceId | null = null;
   private audioPaused = false;
   private lastGulpSoundAt = Number.NEGATIVE_INFINITY;
 
@@ -104,6 +122,7 @@ export class Game {
 
     this.createLighting();
     this.world = new AquariumWorld(this.state.activeTank, this.assets);
+    this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
     this.syncFish();
@@ -215,12 +234,16 @@ export class Game {
       this.state.updateFood(deltaSeconds);
     }
 
+    const snapshot = this.state.getSnapshot();
+    const dayNight = getDayNightState(snapshot.elapsedSeconds);
+    this.currentDayNight = dayNight;
+    this.applyDayNight(dayNight);
+
     const animationDelta = paused || this.reducedMotion ? 0 : deltaSeconds;
     const animationElapsed = this.reducedMotion ? 0 : this.state.getSnapshot().elapsedSeconds;
     this.world.update(animationElapsed);
     this.decorField.update(animationElapsed);
 
-    const snapshot = this.state.getSnapshot();
     this.schoolMembers.clear();
     for (const entity of this.fish) {
       const fishState = snapshot.fish.find((fish) => fish.id === entity.fishId);
@@ -249,6 +272,10 @@ export class Game {
       const comfortSpeed = 0.55 + fishState.comfort / 100 * 0.45;
       if (nearestFood) this.targetedFood.add(nearestFood.id);
       const hungerSpeed = fishState.hunger > 85 ? 0.75 : 1;
+      const feedingUrgency = THREE.MathUtils.clamp((fishState.hunger - 25) / 75, 0, 1);
+      const feedingResponse = nearestFood ? 1.35 + feedingUrgency * 0.35 : 1;
+      const dayActivity = 0.72 + dayNight.daylight * 0.28;
+      const excitementBoost = 1 + entity.feedingIntensity * 0.65;
       entity.setGrowthScale(growthScaleFor(fishState));
       const schoolNeighbors = species.behavior === 'schooling'
         ? this.schoolMembers.get(fishState.speciesId)
@@ -258,10 +285,11 @@ export class Game {
         : entity.update(
           animationDelta,
           animationElapsed,
-          species.speed * comfortSpeed * hungerSpeed * (nearestFood ? 1.3 : 1),
+          species.speed * comfortSpeed * hungerSpeed * feedingResponse * excitementBoost * dayActivity,
           nearestFood ?? undefined,
           schoolNeighbors,
           snapshot.decor,
+          dayNight.daylight,
         );
       if (eatenId) {
         this.state.consumeFood(eatenId, fishState.id);
@@ -274,6 +302,7 @@ export class Game {
     }
     this.foodPellets.sync(snapshot.food);
     this.observeCollectionEvents();
+    this.syncAudioPause();
   }
 
   private render(): void {
@@ -350,6 +379,10 @@ export class Game {
       }
     } else if (intent.type === 'reset-camera') {
       this.cameraRig.reset();
+    } else if (intent.type === 'toggle-mute') {
+      const muted = !this.audio.getDiagnostics().muted;
+      this.audio.setMuted(muted);
+      this.hud.setMuted(muted);
     } else if (intent.type === 'toggle-pause') {
       this.state.togglePaused();
       this.hud.update(this.state.getSnapshot());
@@ -444,14 +477,17 @@ export class Game {
   }
 
   private syncAudioPause(): void {
-    const paused = this.state.getSnapshot().paused || this.screenshotPaused || document.hidden;
+    const paused = this.state.getSnapshot().paused || this.screenshotPaused || this.photoMode || document.hidden;
     if (paused !== this.audioPaused) {
       this.audioPaused = paused;
       this.audio.setPaused(paused);
     }
-    if (!paused && this.audio.getDiagnostics().unlocked && !this.ambienceStarted) {
-      this.ambienceStarted = true;
-      this.audio.playAmbience('planted-tank');
+    if (!paused && this.audio.getDiagnostics().unlocked) {
+      const ambience = this.currentDayNight?.ambience ?? getDayNightState(this.state.getSnapshot().elapsedSeconds).ambience;
+      if (this.currentAmbienceId !== ambience) {
+        this.currentAmbienceId = ambience;
+        this.audio.playAmbience(ambience);
+      }
     }
   }
 
@@ -492,6 +528,7 @@ export class Game {
     this.world = new AquariumWorld(this.state.activeTank, this.assets);
     this.world.setReducedMotion(this.reducedMotion);
     this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
+    this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group);
   }
 
@@ -620,8 +657,43 @@ export class Game {
     }
   }
 
+  private applyDayNight(state: DayNightState): void {
+    this.currentDayNight = state;
+    const daylight = state.daylight;
+    const twilight = state.twilight;
+
+    if (this.hemisphereLight) {
+      this.hemisphereLight.intensity = 0.3 + daylight * 1.25;
+      this.hemisphereLight.color.copy(NIGHT_SKY).lerp(DAY_SKY, daylight);
+      this.hemisphereLight.groundColor.copy(NIGHT_GROUND).lerp(DAY_GROUND, daylight);
+    }
+    if (this.keyLight) {
+      this.keyLight.intensity = 0.1 + daylight * 2.7;
+      this.keyLight.color.copy(NIGHT_KEY).lerp(DAY_KEY, daylight).lerp(TWILIGHT_KEY, twilight * 0.58);
+    }
+    if (this.fillLight) {
+      this.fillLight.intensity = 0.16 + daylight * 0.59;
+      this.fillLight.color.copy(NIGHT_FILL).lerp(DAY_FILL, daylight);
+    }
+    if (this.aquariumLight) {
+      this.aquariumLight.intensity = 4 + daylight * 30;
+      this.aquariumLight.color.copy(NIGHT_SPOT).lerp(DAY_SPOT, daylight);
+    }
+
+    (this.scene.background as THREE.Color).copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
+      this.scene.fog.near = 20 + daylight * 4;
+      this.scene.fog.far = 38 + daylight * 8;
+    }
+    this.renderer.toneMappingExposure = 0.88 + daylight * 0.2;
+    this.scene.environmentIntensity = 0.18 + daylight * 0.3;
+    this.world.setDaylight(daylight);
+  }
+
   private createLighting(): void {
     const hemisphere = new THREE.HemisphereLight('#dceade', '#26332c', 1.55);
+    this.hemisphereLight = hemisphere;
     this.scene.add(hemisphere);
 
     const keyLight = new THREE.DirectionalLight('#fff0d2', 2.8);
@@ -640,11 +712,13 @@ export class Game {
 
     const fill = new THREE.DirectionalLight('#9fcac5', 0.75);
     fill.position.set(5, 3, -4);
+    this.fillLight = fill;
     this.scene.add(fill);
 
     const aquariumLight = new THREE.SpotLight('#d8f0df', 34, 18, 0.68, 0.75, 2);
     aquariumLight.position.set(0, 8, 1);
     aquariumLight.target.position.set(0, 0, 0);
+    this.aquariumLight = aquariumLight;
     this.scene.add(aquariumLight, aquariumLight.target);
   }
 
@@ -746,7 +820,10 @@ export class Game {
     this.world.setReducedMotion(enabled);
     this.decorField.setReducedMotion(enabled);
     if (enabled) {
-      for (const entity of this.fish) entity.stabilizeVisuals();
+      for (const entity of this.fish) {
+        entity.stabilizeVisuals();
+        entity.clearFeedingResponse();
+      }
     }
   }
 
@@ -755,6 +832,8 @@ export class Game {
     this.foodPellets.sync(this.state.getSnapshot().food);
     this.syncDecor();
     this.cameraRig.reset();
+    this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
+    this.syncAudioPause();
   }
 
   private save(): void {
@@ -786,6 +865,19 @@ export class Game {
       elapsed: snapshot.elapsedSeconds,
       paused: snapshot.paused || this.screenshotPaused || this.photoMode,
       reducedMotion: this.reducedMotion,
+      dayNight: {
+        timeOfDay: this.currentDayNight?.timeOfDay ?? 0,
+        clock: this.currentDayNight?.clock ?? '08:00',
+        phase: this.currentDayNight?.phase ?? 'day',
+        daylight: this.currentDayNight?.daylight ?? 1,
+        ambience: this.currentDayNight?.ambience ?? 'planted-tank',
+        activeAmbience: this.audio.getDiagnostics().ambienceId,
+      },
+      lighting: {
+        keyIntensity: this.keyLight?.intensity ?? 0,
+        hemisphereIntensity: this.hemisphereLight?.intensity ?? 0,
+        exposure: this.renderer.toneMappingExposure,
+      },
       tank: {
         id: snapshot.activeTankId,
         capacityLiters: this.state.activeTank.capacityLiters,
@@ -813,6 +905,8 @@ export class Game {
             z: entity.velocity.z,
           },
           resting: entity.isResting,
+          feeding: entity.isFeeding,
+          feedingIntensity: entity.feedingIntensity,
           growth: growthProgressFor(fish),
           stage: growthStageFor(fish),
           comfort: fish.comfort,

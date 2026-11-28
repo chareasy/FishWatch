@@ -95,6 +95,14 @@ export class Fish {
     return this.resting;
   }
 
+  get isFeeding(): boolean {
+    return this.feedingExcitement > 0.12;
+  }
+
+  get feedingIntensity(): number {
+    return this.feedingExcitement;
+  }
+
   private readonly target = new THREE.Vector3();
   private readonly restAnchor = new THREE.Vector3();
   private readonly desiredVelocity = new THREE.Vector3();
@@ -110,6 +118,7 @@ export class Fish {
   private resting = false;
   private restRemaining = 0;
   private restCooldown = 0;
+  private feedingExcitement = 0;
 
   constructor(
     private readonly species: FishSpeciesDefinition,
@@ -181,16 +190,22 @@ export class Fish {
     nearestFood?: FoodPelletState,
     schoolNeighbors?: readonly SchoolingAgent[],
     decor: readonly DecorPlacementState[] = [],
+    daylight = 1,
   ): string | null {
     if (deltaSeconds <= 0) return null;
-    this.restCooldown = Math.max(0, this.restCooldown - deltaSeconds);
+    this.restCooldown = Math.max(0, this.restCooldown - deltaSeconds * (0.85 + (1 - daylight) * 0.9));
     if (nearestFood) {
+      this.feedingExcitement = Math.min(1, this.feedingExcitement + 0.35 + deltaSeconds * 4);
       if (this.resting) this.wake(false);
-    } else if (this.resting) {
-      this.restRemaining -= deltaSeconds;
-      if (this.restRemaining <= 0) this.wake(true);
-    } else if (this.restCooldown <= 0) {
-      this.beginRest(decor);
+    } else {
+      this.feedingExcitement *= Math.exp(-deltaSeconds * 0.65);
+      if (this.feedingExcitement < 0.01) this.feedingExcitement = 0;
+      if (this.resting) {
+        this.restRemaining -= deltaSeconds;
+        if (this.restRemaining <= 0) this.wake(true);
+      } else if (this.restCooldown <= 0) {
+        this.beginRest(decor);
+      }
     }
 
     if (!this.resting) {
@@ -203,6 +218,7 @@ export class Fish {
     if (nearestFood) {
       this.target.set(nearestFood.x, nearestFood.y, nearestFood.z);
       if (this.tryConsumeFood(nearestFood)) {
+        this.feedingExcitement = Math.max(this.feedingExcitement, 0.9);
         this.chooseTarget(this.random);
         return nearestFood.id;
       }
@@ -214,6 +230,9 @@ export class Fish {
 
     this.wanderDirection.copy(this.target).sub(this.group.position).normalize();
     const restSpeedFactor = this.resting ? 0.22 : 1;
+    const feedingBoost = 1 + this.feedingExcitement * 1.05;
+    const feedingDart = 1 + this.feedingExcitement * Math.sin(elapsedSeconds * 8.5 + this.phase) * 0.07;
+    const swimSpeed = speed * feedingBoost * feedingDart;
     if (this.species.behavior === 'schooling' && schoolNeighbors) {
       calculateSchoolingSteering(
         this.group.position,
@@ -223,19 +242,20 @@ export class Fish {
         this.tank,
         this.steering,
       );
-      const schoolingWeight = this.resting ? 1 : nearestFood ? 0.55 : 1;
+      const schoolingWeight = this.resting ? 1 : nearestFood ? 0.25 : 1;
       this.desiredVelocity
         .copy(this.wanderDirection)
-        .multiplyScalar(this.resting ? 0.12 : nearestFood ? 0.82 : 0.48)
+        .multiplyScalar(this.resting ? 0.12 : nearestFood ? 0.95 : 0.48)
         .addScaledVector(this.steering, schoolingWeight)
         .normalize()
-        .multiplyScalar(speed * restSpeedFactor);
+        .multiplyScalar(swimSpeed * restSpeedFactor);
     } else if (this.resting && this.group.position.distanceToSquared(this.restAnchor) < 0.012) {
       this.desiredVelocity.set(0, 0, 0);
     } else {
-      this.desiredVelocity.copy(this.wanderDirection).multiplyScalar(speed * restSpeedFactor);
+      this.desiredVelocity.copy(this.wanderDirection).multiplyScalar(swimSpeed * restSpeedFactor);
     }
-    this.velocity.lerp(this.desiredVelocity, 1 - Math.exp(-deltaSeconds * (this.resting ? 2.8 : 1.8)));
+    const turnResponse = this.resting ? 2.8 : 1.8 + this.feedingExcitement * 3.2;
+    this.velocity.lerp(this.desiredVelocity, 1 - Math.exp(-deltaSeconds * turnResponse));
     this.group.position.addScaledVector(this.velocity, deltaSeconds);
     this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -this.tank.width / 2 + 0.45, this.tank.width / 2 - 0.45);
     this.group.position.y = THREE.MathUtils.clamp(this.group.position.y, 0.45, this.tank.height - 0.35);
@@ -246,10 +266,10 @@ export class Fish {
       Math.sin(targetAngle - this.turnAngle),
       Math.cos(targetAngle - this.turnAngle),
     );
-    this.turnAngle += angleDifference * Math.min(1, deltaSeconds * 5);
+    this.turnAngle += angleDifference * Math.min(1, deltaSeconds * (5 + this.feedingExcitement * 2));
     this.group.rotation.y = this.turnAngle;
-    const swim = elapsedSeconds * (6.5 + speed * 3) + this.phase;
-    const tailAmplitude = this.resting ? 0.035 : 0.24 + Math.min(0.25, speed * 0.42);
+    const swim = elapsedSeconds * (6.5 + swimSpeed * 3) + this.phase;
+    const tailAmplitude = this.resting ? 0.035 : 0.24 + Math.min(0.25, swimSpeed * 0.42);
     const finAmplitude = this.resting ? 0.045 : 0.24;
     this.tailPivot.rotation.y = Math.sin(swim) * tailAmplitude;
     this.tailPivot.rotation.z = Math.sin(swim * 0.5) * (this.resting ? 0.008 : 0.035);
@@ -275,6 +295,10 @@ export class Fish {
     this.fineDetails.visible = detailed;
   }
 
+  clearFeedingResponse(): void {
+    this.feedingExcitement = 0;
+  }
+
   stabilizeVisuals(): void {
     this.tailPivot.rotation.set(0, 0, 0);
     for (let index = 0; index < this.pectoralPivots.length; index += 1) {
@@ -297,6 +321,7 @@ export class Fish {
     this.velocity.set(0, 0, 0);
     this.resting = false;
     this.restRemaining = 0;
+    this.feedingExcitement = 0;
     this.setGrowthScale(this.species.adultScale * 0.62);
     this.chooseTarget(rng);
     this.restCooldown = this.initialRestDelay(rng);

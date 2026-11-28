@@ -305,6 +305,19 @@ test('small portrait and landscape controls stay reachable without clipped text'
   }));
   expect(narrowFit.scrollWidth).toBeLessThanOrEqual(narrowFit.clientWidth);
 
+  const narrowActionBar = await page.locator('#action-bar').boundingBox();
+  const narrowMuteButton = await page.locator('#mute-button').boundingBox();
+  expect(narrowActionBar).not.toBeNull();
+  expect(narrowMuteButton).not.toBeNull();
+  if (narrowActionBar && narrowMuteButton) {
+    expect(narrowActionBar.x).toBeGreaterThanOrEqual(0);
+    expect(narrowActionBar.x + narrowActionBar.width).toBeLessThanOrEqual(320);
+    expect(narrowMuteButton.width).toBeGreaterThanOrEqual(44);
+    expect(narrowMuteButton.height).toBeGreaterThanOrEqual(44);
+    expect(narrowMuteButton.x).toBeGreaterThanOrEqual(narrowActionBar.x);
+    expect(narrowMuteButton.x + narrowMuteButton.width).toBeLessThanOrEqual(narrowActionBar.x + narrowActionBar.width);
+  }
+
   await page.setViewportSize({ width: 844, height: 390 });
   const resetButton = page.locator('#reset-game');
   await resetButton.scrollIntoViewIfNeeded();

@@ -4,6 +4,12 @@ import type { TankDefinition } from '../game/config';
 import { createSeededRandom } from '../utils/random';
 import { disposeObject3D } from '../utils/dispose';
 
+const NIGHT_WATER = new THREE.Color('#304650');
+const CLEAR_WATER = new THREE.Color('#3b7772');
+const POOR_WATER = new THREE.Color('#4a6650');
+const NIGHT_CAUSTIC = new THREE.Color('#6f9fb0');
+const DAY_CAUSTIC = new THREE.Color('#d8f0c8');
+
 function backdropTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -35,11 +41,14 @@ export class AquariumWorld {
   private readonly water: THREE.Mesh<THREE.BoxGeometry, THREE.MeshPhysicalMaterial>;
   private readonly caustics: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly bubbles: THREE.InstancedMesh;
+  private readonly suspendedParticles: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly bubbleSeeds: Array<{ x: number; y: number; z: number; speed: number; scale: number }> = [];
   private readonly transform = new THREE.Object3D();
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly backdropMap = backdropTexture();
   private reducedMotion = false;
+  private daylight = 1;
+  private waterQuality = 100;
 
   constructor(
     private readonly tank: TankDefinition,
@@ -59,7 +68,8 @@ export class AquariumWorld {
     this.group.add(this.caustics);
     this.bubbles = this.createBubbles();
     this.group.add(this.bubbles);
-    this.group.add(this.createSuspendedParticles());
+    this.suspendedParticles = this.createSuspendedParticles();
+    this.group.add(this.suspendedParticles);
     this.update(0);
   }
 
@@ -68,7 +78,10 @@ export class AquariumWorld {
     this.waterSurface.position.y = this.tank.height - 0.12 + Math.sin(time * 0.8) * 0.006;
     this.assets.waterNormal.offset.set(time * 0.012, time * -0.008);
     this.assets.causticMap.offset.set(time * 0.018, time * 0.011);
-    this.caustics.material.opacity = 0.1 + (Math.sin(time * 0.45) + 1) * 0.025;
+    const causticPulse = 0.088 + (Math.sin(time * 0.45) + 1) * 0.025;
+    this.caustics.material.opacity = 0.012 + this.daylight * causticPulse;
+    this.caustics.material.color.copy(NIGHT_CAUSTIC).lerp(DAY_CAUSTIC, this.daylight);
+    this.suspendedParticles.material.opacity = 0.055 + this.daylight * 0.245;
 
     for (let index = 0; index < this.bubbleSeeds.length; index += 1) {
       const seed = this.bubbleSeeds[index];
@@ -90,10 +103,21 @@ export class AquariumWorld {
     if (enabled) this.update(0);
   }
 
+  setDaylight(value: number): void {
+    this.daylight = THREE.MathUtils.clamp(value, 0, 1);
+    this.updateWaterAppearance();
+  }
+
   setWaterQuality(quality: number): void {
-    const clarity = THREE.MathUtils.clamp(quality / 100, 0, 1);
-    this.water.material.color.set('#4a6650').lerp(new THREE.Color('#3b7772'), clarity);
-    this.water.material.opacity = 0.22 - clarity * 0.1;
+    this.waterQuality = THREE.MathUtils.clamp(quality, 0, 100);
+    this.updateWaterAppearance();
+  }
+
+  private updateWaterAppearance(): void {
+    const clarity = this.waterQuality / 100;
+    const qualityColor = POOR_WATER.clone().lerp(CLEAR_WATER, clarity);
+    this.water.material.color.copy(NIGHT_WATER).lerp(qualityColor, 0.32 + this.daylight * 0.68);
+    this.water.material.opacity = 0.22 - clarity * 0.1 + (1 - this.daylight) * 0.018;
   }
 
   dispose(): void {
@@ -352,7 +376,7 @@ export class AquariumWorld {
     return bubbles;
   }
 
-  private createSuspendedParticles(): THREE.Points {
+  private createSuspendedParticles(): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> {
     const random = createSeededRandom(844);
     const positions = new Float32Array(120 * 3);
     for (let index = 0; index < 120; index += 1) {

@@ -319,6 +319,46 @@ h1 {
   box-shadow: 0 0 0 4px rgba(155, 195, 143, 0.1);
 }
 
+.rhythm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 0 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rhythm-row > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#day-phase {
+  color: #d5dfb5;
+  font-size: 0.72rem;
+}
+
+#day-clock {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#app[data-day-phase='night'] #day-phase {
+  color: #9cb9d0;
+}
+
+#app[data-day-phase='dusk'] #day-phase,
+#app[data-day-phase='dawn'] #day-phase {
+  color: #ddbd91;
+}
+
+.behavior-status {
+  padding: 9px 0 0;
+  color: #a9c2ad;
+  font-size: 0.66rem;
+}
+
 .water-reading {
   padding: 14px 0 12px;
 }
@@ -556,6 +596,10 @@ h1 {
   width: 20px;
   height: 20px;
   flex: 0 0 auto;
+}
+
+.action-button svg[hidden] {
+  display: none;
 }
 
 .action-button span {
@@ -1446,6 +1490,8 @@ h1 {
     bottom: max(12px, env(safe-area-inset-bottom));
     left: max(12px, env(safe-area-inset-left));
     justify-content: stretch;
+    gap: 3px;
+    padding: 4px;
     transform: none;
   }
 
@@ -1454,7 +1500,7 @@ h1 {
     min-height: 48px;
     flex: 1;
     gap: 6px;
-    padding: 0 8px;
+    padding: 0 6px;
   }
 
   .action-button-primary {
@@ -1641,16 +1687,45 @@ h1 {
   }
 }
 
-@media (max-height: 560px) {
+@media (max-height: 640px) {
   .game-header {
     top: max(10px, env(safe-area-inset-top));
   }
 
   .status-panel {
     top: 66px;
-    max-height: calc(100vh - 132px);
+    max-height: calc(100vh - 146px);
     overflow-y: auto;
     pointer-events: auto;
+  }
+
+  .status-heading {
+    padding-bottom: 8px;
+  }
+
+  .rhythm-row {
+    padding: 7px 0;
+  }
+
+  .behavior-status {
+    padding-top: 5px;
+  }
+
+  .water-reading {
+    padding: 8px 0;
+  }
+
+  .fish-count {
+    padding-top: 8px;
+  }
+
+  .care-actions {
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .save-row {
+    margin-top: 4px;
   }
 
   .growth-section,

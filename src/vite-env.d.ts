@@ -2,6 +2,7 @@
 
 import type { AudioDiagnostics } from './assets/GameAudio';
 import type { DecorKind, FishSpeciesId } from './game/config';
+import type { DayPhase } from './game/DayNightCycle';
 import type { CollectionEvent, GrowthStage } from './game/types';
 
 interface ThreeGameDiagnostics {
@@ -10,6 +11,19 @@ interface ThreeGameDiagnostics {
   elapsed: number;
   paused: boolean;
   reducedMotion: boolean;
+  dayNight: {
+    timeOfDay: number;
+    clock: string;
+    phase: DayPhase;
+    daylight: number;
+    ambience: 'underwater-flow' | 'planted-tank' | 'night-tank';
+    activeAmbience: 'underwater-flow' | 'planted-tank' | 'night-tank' | null;
+  };
+  lighting: {
+    keyIntensity: number;
+    hemisphereIntensity: number;
+    exposure: number;
+  };
   tank: {
     id: string;
     capacityLiters: number;
@@ -27,6 +41,8 @@ interface ThreeGameDiagnostics {
     position: { x: number; y: number; z: number };
     velocity: { x: number; y: number; z: number };
     resting: boolean;
+    feeding: boolean;
+    feedingIntensity: number;
     growth: number;
     stage: GrowthStage;
     comfort: number;
