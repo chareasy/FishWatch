@@ -14,8 +14,33 @@ interface ThreeGameDiagnostics {
   fish: Array<{
     id: string;
     position: { x: number; y: number; z: number };
+    growth: number;
+    stage: 'juvenile' | 'adult';
+    comfort: number;
+    hunger: number;
   }>;
+  foodCount: number;
+  decor: Array<{
+    id: string;
+    kind: 'rock' | 'driftwood' | 'plant';
+    x: number;
+    z: number;
+    rotation: number;
+  }>;
+  placement: {
+    open: boolean;
+    tool: 'rock' | 'driftwood' | 'plant' | null;
+    selectedId: string | null;
+  };
   waterQuality: number;
+  cooldowns: {
+    feed: number;
+    filter: number;
+    waterChange: number;
+  };
+  savedAt: number | null;
+  saveError: boolean;
+  offlineSeconds: number;
   camera: {
     position: { x: number; y: number; z: number };
   };
@@ -37,6 +62,10 @@ interface ThreeGameDiagnostics {
 interface ThreeGameTestHooks {
   seed(value: number): void | Promise<void>;
   setState(name: string): { state: string } | Promise<{ state: string }>;
+  advance(seconds: number): void | Promise<void>;
+  setWaterQuality(quality: number): void | Promise<void>;
+  saveNow(): void | Promise<void>;
+  projectDecorPoint(x: number, z: number): { x: number; y: number } | Promise<{ x: number; y: number }>;
   setPausedForScreenshot(paused: boolean): void | Promise<void>;
   setReducedMotion(enabled: boolean): void | Promise<void>;
   hideDebugUi(hidden: boolean): void | Promise<void>;

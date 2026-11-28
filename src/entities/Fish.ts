@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { FishSpeciesDefinition } from '../game/config';
-import type { TankDefinition } from '../game/config';
+import type { FishSpeciesDefinition, TankDefinition } from '../game/config';
+import type { FoodPelletState } from '../game/types';
 import { disposeObject3D } from '../utils/dispose';
 
 export class Fish {
@@ -79,16 +79,34 @@ export class Fish {
     this.chooseTarget(rng);
   }
 
-  update(deltaSeconds: number, elapsedSeconds: number, speed: number): void {
-    if (deltaSeconds <= 0) return;
+  update(
+    deltaSeconds: number,
+    elapsedSeconds: number,
+    speed: number,
+    nearestFood?: FoodPelletState,
+  ): string | null {
+    if (deltaSeconds <= 0) return null;
     this.retargetIn -= deltaSeconds;
-    if (this.retargetIn <= 0) {
+    if (this.retargetIn <= 0 && !nearestFood) {
+      this.chooseTarget(this.random);
+    }
+
+    if (nearestFood) {
+      this.target.set(nearestFood.x, nearestFood.y, nearestFood.z);
+      if (this.tryConsumeFood(nearestFood)) {
+        this.chooseTarget(this.random);
+        return nearestFood.id;
+      }
+    } else if (this.group.position.distanceToSquared(this.target) < 0.04) {
       this.chooseTarget(this.random);
     }
 
     this.desiredVelocity.copy(this.target).sub(this.group.position).normalize().multiplyScalar(speed);
     this.velocity.lerp(this.desiredVelocity, 1 - Math.exp(-deltaSeconds * 1.8));
     this.group.position.addScaledVector(this.velocity, deltaSeconds);
+    this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -this.tank.width / 2 + 0.45, this.tank.width / 2 - 0.45);
+    this.group.position.y = THREE.MathUtils.clamp(this.group.position.y, 0.45, this.tank.height - 0.35);
+    this.group.position.z = THREE.MathUtils.clamp(this.group.position.z, -this.tank.depth / 2 + 0.3, this.tank.depth / 2 - 0.3);
 
     const targetAngle = Math.atan2(-this.velocity.z, this.velocity.x);
     const angleDifference = Math.atan2(
@@ -97,7 +115,19 @@ export class Fish {
     );
     this.turnAngle += angleDifference * Math.min(1, deltaSeconds * 5);
     this.group.rotation.y = this.turnAngle;
-    this.tailPivot.rotation.y = Math.sin(elapsedSeconds * 8 + this.phase) * 0.42;
+    this.tailPivot.rotation.y = Math.sin(elapsedSeconds * 8 + this.phase) * (0.22 + Math.min(0.24, speed * 0.4));
+    return null;
+  }
+
+  tryConsumeFood(food: FoodPelletState, radiusSquared = 0.075): boolean {
+    const dx = food.x - this.group.position.x;
+    const dy = food.y - this.group.position.y;
+    const dz = food.z - this.group.position.z;
+    return dx * dx + dy * dy + dz * dz <= radiusSquared;
+  }
+
+  setGrowthScale(scale: number): void {
+    this.group.scale.setScalar(scale);
   }
 
   stabilizeVisuals(): void {
@@ -114,6 +144,7 @@ export class Fish {
       (rng() - 0.5) * this.tank.depth * 0.5,
     );
     this.velocity.set(0, 0, 0);
+    this.setGrowthScale(1);
     this.chooseTarget(rng);
     this.stabilizeVisuals();
   }

@@ -64,8 +64,8 @@ test('renders and controls the aquarium skeleton', async ({ page }, testInfo) =>
     paused: false,
     tank: { id: 'standard-30', capacityLiters: 30 },
     fishCount: 3,
-    waterQuality: 100,
   });
+  expect(initial?.waterQuality).toBeGreaterThan(99);
   expect(initial?.renderer.calls).toBeGreaterThan(0);
   expect(initial?.renderer.triangles).toBeGreaterThan(0);
 
@@ -193,6 +193,29 @@ test('renders and controls the aquarium skeleton', async ({ page }, testInfo) =>
   expect(pageErrors).toEqual([]);
 });
 
+test('small portrait and landscape controls stay reachable without clipped text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  const decorToggle = page.locator('#decor-toggle');
+  const narrowFit = await decorToggle.evaluate((button) => ({
+    clientWidth: button.clientWidth,
+    scrollWidth: button.scrollWidth,
+  }));
+  expect(narrowFit.scrollWidth).toBeLessThanOrEqual(narrowFit.clientWidth);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  const resetButton = page.locator('#reset-game');
+  await resetButton.scrollIntoViewIfNeeded();
+  const box = await resetButton.boundingBox();
+  expect(box).not.toBeNull();
+  if (box) {
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(390);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test('respects the system reduced-motion preference', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
@@ -201,16 +224,24 @@ test('respects the system reduced-motion preference', async ({ page }) => {
     .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.reducedMotion))
     .toBe(true);
 
-  const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish);
+  const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish.map((fish) => fish.position));
   await page.waitForTimeout(250);
-  const after = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish);
+  const after = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish.map((fish) => fish.position));
   expect(after).toEqual(before);
+
+  const hungerBefore = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish[0].hunger ?? 100);
+  await page.locator('#feed-button').click();
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(0.1));
+  const fed = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(fed?.foodCount).toBeLessThan(5);
+  expect(Math.min(...(fed?.fish.map((fish) => fish.hunger) ?? [100]))).toBeLessThan(hungerBefore);
+  expect(fed?.fish.map((fish) => fish.position)).toEqual(before);
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect
     .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.reducedMotion))
     .toBe(false);
   await expect
-    .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish))
+    .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.fish.map((fish) => fish.position)))
     .not.toEqual(before);
 });

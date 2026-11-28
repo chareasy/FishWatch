@@ -10,7 +10,7 @@
   </head>
   <body>
     <main id="app">
-      <canvas id="game-canvas" aria-label="可旋转和缩放的 3D 水族箱"></canvas>
+      <canvas id="game-canvas" tabindex="0" aria-label="可旋转和缩放的 3D 水族箱；造景时可用方向键移动预览，回车放置"></canvas>
 
       <div id="loading-state" role="status">正在构建水景…</div>
 
@@ -32,7 +32,7 @@
         <div class="tank-context">
           <span class="eyebrow">当前水景</span>
           <strong id="tank-name">30L 标准方缸</strong>
-          <span id="stage-label">阶段 1 · 白盒预览</span>
+          <span id="stage-label">阶段 1 · 养成闭环</span>
         </div>
       </header>
 
@@ -54,7 +54,19 @@
           <span class="eyebrow">缸内鱼儿</span>
           <strong><span id="fish-count">3</span> 条</strong>
         </div>
-        <p class="prototype-note">占位模型用于验证场景与交互，正式写实美术将在阶段 2 接入。</p>
+        <div class="growth-section">
+          <span class="eyebrow">成长进度</span>
+          <div id="fish-growth-list" class="fish-growth-list"></div>
+        </div>
+        <div class="care-actions" aria-label="水质养护">
+          <button id="maintain-filter" class="care-button" type="button">维护过滤</button>
+          <button id="change-water" class="care-button" type="button">换水 25%</button>
+        </div>
+        <div class="save-row">
+          <span id="save-status">自动存档</span>
+          <button id="reset-game" type="button">重置进度</button>
+        </div>
+        <p class="prototype-note">投喂后留意鱼儿摄食；残饵会污染水质。正式写实美术将在阶段 2 接入。</p>
       </aside>
 
       <div id="camera-hint" class="camera-hint" aria-hidden="true">
@@ -64,19 +76,33 @@
       </div>
 
       <nav id="action-bar" class="action-bar" aria-label="场景操作">
-        <button id="reset-camera" class="action-button" type="button" title="重置视角（R）">
+        <button id="feed-button" class="action-button action-button-primary" type="button" title="投喂（F）">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M5 9c2-3 5-4 8-2l5 4-4 6c-3 2-7 1-9-2l-2-3 2-3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <circle cx="15" cy="10" r="1" fill="currentColor" />
+          </svg>
+          <span id="feed-label">投喂</span>
+        </button>
+        <button id="decor-toggle" class="action-button action-button-primary" type="button" title="布置水景" aria-expanded="false" aria-controls="decor-panel">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m4 17 5-8 4 5 3-4 4 7H4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path d="M4 20h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span>布置水景</span>
+        </button>
+        <button id="reset-camera" class="action-button action-button-utility" type="button" title="重置视角（R）" aria-label="重置视角">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M4 10a8 8 0 1 1 1.5 7M4 10V5m0 5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           <span>重置视角</span>
         </button>
-        <button id="pause-button" class="action-button" type="button" title="暂停或继续游动（空格）" aria-pressed="false">
+        <button id="pause-button" class="action-button action-button-utility" type="button" title="暂停或继续游动（空格）" aria-label="暂停或继续游动" aria-pressed="false">
           <svg id="pause-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M8 6v12M16 6v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
           </svg>
           <span id="pause-label">暂停游动</span>
         </button>
-        <button id="clean-view" class="action-button" type="button" title="隐藏或显示界面（H）" aria-pressed="false">
+        <button id="clean-view" class="action-button action-button-utility" type="button" title="隐藏或显示界面（H）" aria-label="隐藏或显示界面" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6Z" stroke="currentColor" stroke-width="1.6" />
             <circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="1.6" />
@@ -85,9 +111,35 @@
         </button>
       </nav>
 
+      <aside id="decor-panel" class="decor-panel" role="dialog" aria-label="水景布置" hidden>
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">造景工具</span>
+            <h2>布置 30L 水景</h2>
+          </div>
+          <button id="close-decor" class="icon-button" type="button" aria-label="完成布置">×</button>
+        </div>
+        <p id="decor-instruction">选择素材，再点击缸底放置。</p>
+        <label class="decor-select-label">
+          <span>已有素材</span>
+          <select id="decor-select" aria-label="选择已有素材"></select>
+        </label>
+        <div class="decor-tools" aria-label="装饰素材">
+          <button class="decor-tool" type="button" data-decor-kind="rock" aria-pressed="false">溪石</button>
+          <button class="decor-tool" type="button" data-decor-kind="driftwood" aria-pressed="false">沉木</button>
+          <button class="decor-tool" type="button" data-decor-kind="plant" aria-pressed="false">水草</button>
+        </div>
+        <div class="selection-actions">
+          <button id="rotate-decor" type="button" disabled>旋转 45°</button>
+          <button id="remove-decor" type="button" disabled>移除</button>
+        </div>
+        <p class="panel-note">也可以直接拖动已有素材；红色预览表示越界或占地冲突。</p>
+      </aside>
+
+      <div id="feedback-toast" class="feedback-toast" role="status" aria-live="polite" hidden></div>
       <button id="restore-ui" type="button" hidden>显示界面</button>
 
-      <p id="keyboard-hint" class="keyboard-hint">R 重置视角 · 空格暂停 · H 隐藏界面</p>
+      <p id="keyboard-hint" class="keyboard-hint">F 投喂 · R 重置视角 · 空格暂停 · H 隐藏界面</p>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

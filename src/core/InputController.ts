@@ -18,6 +18,10 @@ export class InputController {
 
     if (event.code === 'KeyR') {
       this.onIntent({ type: 'reset-camera' });
+    } else if (event.code === 'KeyF') {
+      this.onIntent({ type: 'feed' });
+    } else if (event.code === 'Escape') {
+      this.onIntent({ type: 'close-decor' });
     } else if (event.code === 'Space' && !(target instanceof HTMLButtonElement)) {
       event.preventDefault();
       this.onIntent({ type: 'toggle-pause' });

@@ -1,0 +1,230 @@
+import { expect, test } from '@playwright/test';
+
+async function openFreshGame(page: import('@playwright/test').Page): Promise<void> {
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('aquarium-ready'));
+}
+
+test('feeding, water care, pause and growth form a working loop', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openFreshGame(page);
+
+  await page.locator('#feed-button').click();
+  let diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.foodCount).toBe(5);
+  expect(diagnostics?.cooldowns.feed).toBeGreaterThan(0);
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(12));
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(Math.min(...(diagnostics?.fish.map((fish) => fish.hunger) ?? [100]))).toBeLessThan(28);
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(45));
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.foodCount).toBe(0);
+  expect(diagnostics?.waterQuality).toBeLessThan(100);
+
+  await page.evaluate(() => {
+    window.__THREE_GAME_TEST_HOOKS__?.setWaterQuality(40);
+    window.__THREE_GAME_TEST_HOOKS__?.advance(15);
+  });
+  const poor = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(15));
+  const stillPoor = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(stillPoor?.fish.map((fish) => fish.growth)).toEqual(poor?.fish.map((fish) => fish.growth));
+
+  await page.locator('#change-water').click();
+  const changed = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(changed?.waterQuality).toBeGreaterThan(64);
+  await page.locator('#maintain-filter').click();
+  const filtered = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(filtered?.waterQuality).toBeGreaterThan(changed?.waterQuality ?? 0);
+
+  await page.locator('#pause-button').click();
+  const pausedAt = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.elapsed);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(10));
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.elapsed)).toBe(pausedAt);
+  await page.locator('#pause-button').click();
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('aquarium-ready'));
+  for (const seconds of [180, 180, 70]) {
+    await page.locator('#feed-button').click();
+    await page.evaluate((value) => window.__THREE_GAME_TEST_HOOKS__?.advance(value), seconds);
+  }
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.fish[0].stage).toBe('adult');
+  expect(diagnostics?.fish[0].growth).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('decor can be placed, dragged, rotated, validated and removed', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openFreshGame(page);
+
+  await page.locator('#decor-toggle').click();
+  await expect(page.locator('#decor-panel')).toBeVisible();
+  await page.locator('[data-decor-kind="plant"]').click();
+  const placePoint = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
+  expect(placePoint).toBeDefined();
+  if (!placePoint) return;
+  await page.mouse.click(placePoint.x, placePoint.y);
+
+  let diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor).toHaveLength(8);
+  const placed = diagnostics?.decor.at(-1);
+  expect(placed?.kind).toBe('plant');
+  expect(placed?.x).toBeCloseTo(0, 4);
+  expect(placed?.z).toBeCloseTo(0.75, 4);
+  expect(diagnostics?.placement.selectedId).toBe(placed?.id);
+
+  await page.locator('#rotate-decor').click();
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor.at(-1)?.rotation).toBeCloseTo(Math.PI / 4);
+
+  const dragStart = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
+  const dragEnd = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0.85, 0.75));
+  if (dragStart && dragEnd) {
+    await page.mouse.move(dragStart.x, dragStart.y);
+    await page.mouse.down();
+    await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 8 });
+    await page.mouse.up();
+  }
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor.at(-1)?.x).toBeCloseTo(0.85, 1);
+
+  await page.locator('#remove-decor').click();
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor.length)).toBe(7);
+
+  await page.locator('[data-decor-kind="rock"]').click();
+  const occupiedPoint = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(-1.3, -0.3));
+  if (occupiedPoint) await page.mouse.click(occupiedPoint.x, occupiedPoint.y);
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor.length)).toBe(7);
+  await expect(page.locator('#feedback-toast')).toContainText('占地冲突');
+
+  await page.locator('#close-decor').click();
+  await expect(page.locator('#decor-panel')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('keyboard-only decor placement, selection, movement, rotation and removal work', async ({ page }) => {
+  await openFreshGame(page);
+  await page.locator('#decor-toggle').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#decor-panel')).toBeVisible();
+  await expect(page.locator('[data-decor-kind="rock"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#game-canvas')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+
+  let diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor).toHaveLength(8);
+  expect(diagnostics?.decor.at(-1)).toMatchObject({ kind: 'rock', rotation: 0 });
+  expect(diagnostics?.decor.at(-1)?.x).toBeCloseTo(-0.92, 2);
+  expect(diagnostics?.decor.at(-1)?.z).toBeCloseTo(0.855, 2);
+
+  await page.locator('#decor-select').selectOption('rock-1');
+  await expect(page.locator('#game-canvas')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor.find((decor) => decor.id === 'rock-1')?.x).toBeCloseTo(-1.15, 2);
+
+  await page.locator('#rotate-decor').focus();
+  await page.keyboard.press('Enter');
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor.find((decor) => decor.id === 'rock-1')?.rotation).toBeCloseTo(Math.PI / 4 + 0.2, 3);
+  await page.locator('#remove-decor').focus();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(7);
+});
+
+test('reload restores uneaten food and active cooldowns', async ({ page }) => {
+  await openFreshGame(page);
+  await page.locator('#feed-button').click();
+  await page.locator('#maintain-filter').click();
+  await page.locator('#change-water').click();
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.saveNow());
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+
+  const restored = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(restored?.foodCount).toBeGreaterThan(0);
+  expect(restored?.cooldowns.feed).toBeGreaterThan(0);
+  expect(restored?.cooldowns.filter).toBeGreaterThan(0);
+  expect(restored?.cooldowns.waterChange).toBeGreaterThan(0);
+});
+
+test('storage failures are surfaced instead of showing a successful save', async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string): void {
+      if (key === 'fishwatch2-save-v1') throw new DOMException('Storage unavailable', 'QuotaExceededError');
+      originalSetItem.call(this, key, value);
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.saveNow());
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.saveError)).toBe(true);
+  await expect(page.locator('#save-status')).toContainText('存档失败');
+});
+
+test('a real touch places once and rejects a secondary pointer', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.includes('mobile'), 'touch gesture requires the mobile project');
+  await openFreshGame(page);
+  await page.locator('#decor-toggle').tap();
+  await page.locator('[data-decor-kind="plant"]').tap();
+  const point = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
+  expect(point).toBeDefined();
+  if (!point) return;
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [
+      { x: point.x, y: point.y, id: 1 },
+      { x: point.x + 30, y: point.y + 20, id: 2 },
+    ],
+  });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.decor).toHaveLength(8);
+});
+
+test('autosave restores progress and caps offline simulation', async ({ page }) => {
+  await openFreshGame(page);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(90));
+  const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  await page.evaluate(() => {
+    window.__THREE_GAME_TEST_HOOKS__?.saveNow();
+    sessionStorage.setItem('fishwatch2-offline-test', 'active');
+  });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('fishwatch2-offline-test') !== 'active') return;
+    const raw = localStorage.getItem('fishwatch2-save-v1');
+    if (!raw) throw new Error('Missing autosave');
+    const save = JSON.parse(raw);
+    save.savedAt = Date.now() - 60 * 60 * 1000;
+    localStorage.setItem('fishwatch2-save-v1', JSON.stringify(save));
+    sessionStorage.removeItem('fishwatch2-offline-test');
+  });
+
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  const restored = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(restored?.offlineSeconds).toBe(1800);
+  expect(restored?.elapsed).toBeGreaterThan((before?.elapsed ?? 0) + 600);
+  expect(restored?.fish[0].growth).toBeGreaterThan(before?.fish[0].growth ?? 0);
+  expect(restored?.savedAt).not.toBeNull();
+
+  await page.locator('#reset-game').click();
+  const reset = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(reset?.elapsed).toBeLessThan(1);
+  expect(reset?.decor).toHaveLength(7);
+  expect(reset?.fish.every((fish) => fish.growth < 0.01)).toBe(true);
+});
