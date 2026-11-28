@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#101a19" />
+    <meta name="description" content="FishWatch2 写实自然水景养成游戏" />
+    <link rel="icon" href="data:," />
+    <title>FishWatch2 · 自然水景养成</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game-canvas" aria-label="可旋转和缩放的 3D 水族箱"></canvas>
+
+      <div id="loading-state" role="status">正在构建水景…</div>
+
+      <header id="game-header" class="game-header">
+        <div class="brand-block">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M6 16c4-7 12-9 19-4-5 8-13 10-19 4Z" stroke="currentColor" stroke-width="1.6" />
+              <path d="m7 16-4-5v10l4-5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+              <circle cx="21" cy="14" r="1.2" fill="currentColor" />
+            </svg>
+          </span>
+          <div>
+            <h1>FishWatch2</h1>
+            <p>自然水景养成</p>
+          </div>
+        </div>
+
+        <div class="tank-context">
+          <span class="eyebrow">当前水景</span>
+          <strong id="tank-name">30L 标准方缸</strong>
+          <span id="stage-label">阶段 1 · 白盒预览</span>
+        </div>
+      </header>
+
+      <aside id="status-panel" class="status-panel" aria-label="水景状态">
+        <div class="status-heading">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="water-status">状态稳定</span>
+        </div>
+        <div class="water-reading">
+          <div>
+            <span class="eyebrow">水质</span>
+            <strong id="water-value">100%</strong>
+          </div>
+          <div class="quality-track" aria-hidden="true">
+            <span id="quality-fill"></span>
+          </div>
+        </div>
+        <div class="fish-count">
+          <span class="eyebrow">缸内鱼儿</span>
+          <strong><span id="fish-count">3</span> 条</strong>
+        </div>
+        <p class="prototype-note">占位模型用于验证场景与交互，正式写实美术将在阶段 2 接入。</p>
+      </aside>
+
+      <div id="camera-hint" class="camera-hint" aria-hidden="true">
+        <span>拖动旋转</span>
+        <i></i>
+        <span>滚轮缩放</span>
+      </div>
+
+      <nav id="action-bar" class="action-bar" aria-label="场景操作">
+        <button id="reset-camera" class="action-button" type="button" title="重置视角（R）">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 10a8 8 0 1 1 1.5 7M4 10V5m0 5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>重置视角</span>
+        </button>
+        <button id="pause-button" class="action-button" type="button" title="暂停或继续游动（空格）" aria-pressed="false">
+          <svg id="pause-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M8 6v12M16 6v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <span id="pause-label">暂停游动</span>
+        </button>
+        <button id="clean-view" class="action-button" type="button" title="隐藏或显示界面（H）" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6Z" stroke="currentColor" stroke-width="1.6" />
+            <circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+          <span>纯净观赏</span>
+        </button>
+      </nav>
+
+      <button id="restore-ui" type="button" hidden>显示界面</button>
+
+      <p id="keyboard-hint" class="keyboard-hint">R 重置视角 · 空格暂停 · H 隐藏界面</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

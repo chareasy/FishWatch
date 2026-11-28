@@ -1,0 +1,7 @@
+node_modules/
+dist/
+test-results/
+artifacts/
+.idea/
+*.log
+.DS_Store
