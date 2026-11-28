@@ -150,6 +150,17 @@
           </svg>
           <span id="mute-label">静音</span>
         </button>
+        <button id="lamp-button" class="action-button action-button-utility" type="button" title="鱼缸灯开关" aria-label="鱼缸灯" aria-pressed="true">
+          <svg id="lamp-on-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M9 21h6M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M12 3v2M12 17v2M6 9H4M20 9h-2M7.05 5.05 5.64 6.46M18.36 5.05l-1.41 1.41" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <svg id="lamp-off-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" hidden>
+            <path d="M9 21h6M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.4" />
+            <path d="m4 4 16 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span id="lamp-label">灯光</span>
+        </button>
         <button id="pause-button" class="action-button action-button-utility" type="button" title="暂停或继续游动（空格）" aria-label="暂停或继续游动" aria-pressed="false">
           <svg id="pause-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M8 6v12M16 6v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -332,6 +343,17 @@
             <label for="volume-sfx">音效</label>
             <input id="volume-sfx" type="range" min="0" max="100" value="80" />
             <output id="volume-sfx-value" for="volume-sfx">80%</output>
+          </div>
+        </section>
+        <section class="settings-section" aria-labelledby="lamp-title">
+          <div class="section-heading">
+            <h3 id="lamp-title">鱼缸灯</h3>
+            <button id="settings-lamp-toggle" class="care-button" type="button" aria-pressed="true">开灯</button>
+          </div>
+          <div class="volume-setting">
+            <label for="lamp-brightness">亮度</label>
+            <input id="lamp-brightness" type="range" min="0" max="100" value="80" />
+            <output id="lamp-brightness-value" for="lamp-brightness">80%</output>
           </div>
         </section>
         <section class="settings-section" aria-labelledby="help-title">

@@ -33,6 +33,8 @@ interface ThreeGameDiagnostics {
   settingsOpen: boolean;
   tutorialOpen: boolean;
   tutorialCompleted: boolean;
+  lampOn: boolean;
+  lampBrightness: number;
   collectionOpen: boolean;
   photoMode: boolean;
   capturing: boolean;

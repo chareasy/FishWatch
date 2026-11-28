@@ -53,6 +53,8 @@ export class AquariumWorld {
   private substrate: SubstrateKind = 'sand';
   private substrateMesh: THREE.Mesh | null = null;
   private gravelMesh: THREE.InstancedMesh | null = null;
+  private lampOn = true;
+  private lampBrightness = 0.8;
 
   constructor(
     private readonly tank: TankDefinition,
@@ -133,6 +135,23 @@ export class AquariumWorld {
         this.gravelMesh.setColorAt(index, color);
       }
       this.gravelMesh.instanceColor!.needsUpdate = true;
+    }
+  }
+
+  setLampOn(on: boolean): void {
+    this.lampOn = on;
+    this.updateCaustics();
+  }
+
+  setLampBrightness(brightness: number): void {
+    this.lampBrightness = THREE.MathUtils.clamp(brightness, 0, 1);
+    this.updateCaustics();
+  }
+
+  private updateCaustics(): void {
+    if (this.caustics) {
+      const lampBoost = this.lampOn ? this.lampBrightness * 0.15 : 0;
+      this.caustics.material.opacity = 0.08 + this.daylight * 0.1 + lampBoost;
     }
   }
 

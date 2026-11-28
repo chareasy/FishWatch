@@ -131,6 +131,8 @@ export type GameIntent =
   | { type: 'remove-fish'; id: string }
   | { type: 'reset-camera' }
   | { type: 'toggle-mute' }
+  | { type: 'toggle-lamp' }
+  | { type: 'set-lamp-brightness'; value: number }
   | { type: 'toggle-settings' }
   | { type: 'close-settings' }
   | { type: 'set-volume'; group: 'master' | 'ambience' | 'music' | 'sfx'; value: number }

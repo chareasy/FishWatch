@@ -54,6 +54,13 @@ export class Hud {
   private readonly muteLabel = this.getElement('#mute-label');
   private readonly soundOnIcon = this.getElement('#sound-on-icon');
   private readonly soundOffIcon = this.getElement('#sound-off-icon');
+  private readonly lampButton = this.getElement<HTMLButtonElement>('#lamp-button');
+  private readonly lampLabel = this.getElement('#lamp-label');
+  private readonly lampOnIcon = this.getElement('#lamp-on-icon');
+  private readonly lampOffIcon = this.getElement('#lamp-off-icon');
+  private readonly settingsLampToggle = this.getElement<HTMLButtonElement>('#settings-lamp-toggle');
+  private readonly lampBrightnessInput = this.getElement<HTMLInputElement>('#lamp-brightness');
+  private readonly lampBrightnessOutput = this.getElement<HTMLOutputElement>('#lamp-brightness-value');
   private readonly settingsToggle = this.getElement<HTMLButtonElement>('#settings-toggle');
   private readonly settingsDialog = this.getElement<HTMLDialogElement>('#settings-dialog');
   private readonly closeSettingsButton = this.getElement<HTMLButtonElement>('#close-settings');
@@ -149,6 +156,10 @@ export class Hud {
   constructor(private readonly onIntent: (intent: GameIntent) => void) {
     this.getElement('#reset-camera').addEventListener('click', this.onResetCamera);
     this.muteButton.addEventListener('click', this.onToggleMute);
+    this.lampButton.addEventListener('click', this.onToggleLamp);
+    this.settingsLampToggle.addEventListener('click', this.onSettingsLampToggle);
+    this.lampBrightnessInput.addEventListener('input', this.onLampBrightnessInput);
+    this.lampBrightnessInput.addEventListener('change', this.onLampBrightnessChange);
     this.pauseButton.addEventListener('click', this.onPause);
     this.cleanViewButton.addEventListener('click', this.onToggleUi);
     this.restoreButton.addEventListener('click', this.onToggleUi);
@@ -305,6 +316,23 @@ export class Hud {
     this.settingsMuteButton.textContent = muted ? '取消静音' : '静音';
   }
 
+  setLampOn(on: boolean): void {
+    const label = on ? '关灯' : '开灯';
+    this.lampLabel.textContent = '灯光';
+    this.lampButton.setAttribute('aria-label', label);
+    this.lampButton.setAttribute('aria-pressed', String(on));
+    this.lampOnIcon.toggleAttribute('hidden', !on);
+    this.lampOffIcon.toggleAttribute('hidden', on);
+    this.settingsLampToggle.setAttribute('aria-pressed', String(on));
+    this.settingsLampToggle.textContent = on ? '关灯' : '开灯';
+  }
+
+  setLampBrightness(brightness: number): void {
+    const percent = Math.round(brightness * 100);
+    this.lampBrightnessInput.value = String(percent);
+    this.lampBrightnessOutput.textContent = `${percent}%`;
+  }
+
   setSettingsOpen(open: boolean): void {
     if (open) this.settingsDialog.showModal();
     else if (this.settingsDialog.open) this.settingsDialog.close();
@@ -323,7 +351,7 @@ export class Hud {
     else this.tutorial.close();
   }
 
-  updateSettings(audio: AudioPreferences): void {
+  updateSettings(audio: AudioPreferences, lamp?: { on: boolean; brightness: number }): void {
     for (const [group, input] of this.volumeInputs) {
       const value = Math.round(audio[group] * 100);
       input.value = String(value);
@@ -331,6 +359,10 @@ export class Hud {
       if (output) output.textContent = `${value}%`;
     }
     this.setMuted(audio.muted);
+    if (lamp) {
+      this.setLampOn(lamp.on);
+      this.setLampBrightness(lamp.brightness);
+    }
   }
 
   private updateEmptyState(snapshot: Readonly<GameSnapshot>): void {
@@ -482,6 +514,10 @@ export class Hud {
   dispose(): void {
     window.clearTimeout(this.feedbackTimer);
     this.getElement('#reset-camera').removeEventListener('click', this.onResetCamera);
+    this.lampButton.removeEventListener('click', this.onToggleLamp);
+    this.settingsLampToggle.removeEventListener('click', this.onSettingsLampToggle);
+    this.lampBrightnessInput.removeEventListener('input', this.onLampBrightnessInput);
+    this.lampBrightnessInput.removeEventListener('change', this.onLampBrightnessChange);
     this.pauseButton.removeEventListener('click', this.onPause);
     this.cleanViewButton.removeEventListener('click', this.onToggleUi);
     this.restoreButton.removeEventListener('click', this.onToggleUi);
@@ -932,6 +968,16 @@ export class Hud {
 
   private readonly onResetCamera = () => this.emit({ type: 'reset-camera' });
   private readonly onToggleMute = () => this.emit({ type: 'toggle-mute' });
+  private readonly onToggleLamp = () => this.emit({ type: 'toggle-lamp' });
+  private readonly onSettingsLampToggle = () => this.emit({ type: 'toggle-lamp' });
+  private readonly onLampBrightnessInput = () => {
+    const value = Number(this.lampBrightnessInput.value) / 100;
+    this.lampBrightnessOutput.textContent = `${Math.round(value * 100)}%`;
+  };
+  private readonly onLampBrightnessChange = () => {
+    const value = Number(this.lampBrightnessInput.value) / 100;
+    this.emit({ type: 'set-lamp-brightness', value });
+  };
   private readonly onPause = () => this.emit({ type: 'toggle-pause' });
   private readonly onToggleUi = () => this.emit({ type: 'toggle-ui' });
   private readonly onFeed = () => this.emit({ type: 'feed' });

@@ -93,6 +93,8 @@ export class Game {
   private settingsOpen = false;
   private tutorialOpen = false;
   private musicStarted = false;
+  private lampOn = true;
+  private lampBrightness = 0.8;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -113,6 +115,8 @@ export class Game {
     this.audio.setGroupVolume('music', this.preferences.audio.music);
     this.audio.setGroupVolume('sfx', this.preferences.audio.sfx);
     this.audio.setMuted(this.preferences.audio.muted);
+    this.lampOn = this.preferences.lamp.on;
+    this.lampBrightness = this.preferences.lamp.brightness;
     this.onLoadingProgress(8, '正在初始化水族箱…');
   }
 
@@ -398,7 +402,23 @@ export class Game {
       this.preferences.audio.muted = muted;
       savePreferences(this.preferences);
       this.hud.setMuted(muted);
-      this.hud.updateSettings(this.preferences.audio);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
+    } else if (intent.type === 'toggle-lamp') {
+      this.lampOn = !this.lampOn;
+      this.preferences.lamp.on = this.lampOn;
+      savePreferences(this.preferences);
+      this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
+      this.world.setLampOn(this.lampOn);
+      this.hud.setLampOn(this.lampOn);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
+    } else if (intent.type === 'set-lamp-brightness') {
+      this.lampBrightness = Math.max(0, Math.min(1, intent.value));
+      this.preferences.lamp.brightness = this.lampBrightness;
+      savePreferences(this.preferences);
+      this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
+      this.world.setLampBrightness(this.lampBrightness);
+      this.hud.setLampBrightness(this.lampBrightness);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
     } else if (intent.type === 'toggle-settings') {
       this.setSettingsOpen(!this.settingsOpen);
     } else if (intent.type === 'close-settings') {
@@ -409,7 +429,7 @@ export class Game {
       if (group === 'master') this.audio.setMasterVolume(this.preferences.audio.master);
       else this.audio.setGroupVolume(group, this.preferences.audio[group]);
       savePreferences(this.preferences);
-      this.hud.updateSettings(this.preferences.audio);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
     } else if (intent.type === 'start-tutorial') {
       this.setTutorialOpen(true);
     } else if (intent.type === 'complete-tutorial') {
@@ -793,7 +813,9 @@ export class Game {
       this.fillLight.color.copy(NIGHT_FILL).lerp(DAY_FILL, daylight);
     }
     if (this.aquariumLight) {
-      this.aquariumLight.intensity = 4 + daylight * 30;
+      const baseIntensity = 2 + daylight * 8;
+      const manualIntensity = this.lampOn ? this.lampBrightness * 34 : 0;
+      this.aquariumLight.intensity = baseIntensity + manualIntensity;
       this.aquariumLight.color.copy(NIGHT_SPOT).lerp(DAY_SPOT, daylight);
     }
 
@@ -1004,6 +1026,8 @@ export class Game {
       settingsOpen: this.settingsOpen,
       tutorialOpen: this.tutorialOpen,
       tutorialCompleted: this.preferences.tutorialCompleted,
+      lampOn: this.lampOn,
+      lampBrightness: this.lampBrightness,
       collectionOpen: this.collectionOpen,
       photoMode: this.photoMode,
       capturing: this.capturing,

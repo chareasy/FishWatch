@@ -741,6 +741,15 @@ h1 {
   display: none;
 }
 
+#lamp-button[aria-pressed="true"] {
+  color: #ffe082;
+  text-shadow: 0 0 8px rgba(255, 224, 130, 0.4);
+}
+
+#lamp-button[aria-pressed="true"]:hover {
+  background: rgba(255, 224, 130, 0.1);
+}
+
 .action-button svg {
   width: 20px;
   height: 20px;
