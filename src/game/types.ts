@@ -1,13 +1,18 @@
 import type { DecorKind, FishSpeciesId, TankId } from './config';
 
+export type GrowthStage = 'juvenile' | 'subadult' | 'adult';
+export type CollectionTab = 'species' | 'events' | 'photos';
+
 export interface FishState {
   id: string;
   speciesId: FishSpeciesId;
+  name: string;
   ageSeconds: number;
   growthSeconds: number;
   health: number;
   comfort: number;
   hunger: number;
+  highestStage: GrowthStage;
 }
 
 export interface FoodPelletState {
@@ -27,11 +32,54 @@ export interface DecorPlacementState {
   rotation: number;
 }
 
+export interface FishRecord {
+  id: string;
+  name: string;
+  speciesId: FishSpeciesId;
+  tankId: TankId;
+  ageSeconds: number;
+  growthSeconds: number;
+  highestStage: GrowthStage;
+  health: number;
+  comfort: number;
+  removed: boolean;
+}
+
+export interface CollectionEvent {
+  id: string;
+  type: 'discovery' | 'growth' | 'unlock';
+  createdAt: number;
+  tankId: TankId;
+  fishId?: string;
+  speciesId?: FishSpeciesId;
+  stage?: GrowthStage;
+  decorKind?: DecorKind;
+}
+
+export interface AquariumPhoto {
+  id: string;
+  name: string;
+  tankId: TankId;
+  image: string;
+  createdAt: number;
+  waterQuality: number;
+  fishCount: number;
+}
+
+export interface CollectionState {
+  discoveredSpecies: FishSpeciesId[];
+  records: FishRecord[];
+  events: CollectionEvent[];
+  unlockedDecor: DecorKind[];
+  photos: AquariumPhoto[];
+}
+
 export interface GameSnapshot {
   activeTankId: TankId;
   fish: readonly FishState[];
   food: readonly FoodPelletState[];
   decor: readonly DecorPlacementState[];
+  collection: CollectionState;
   waterQuality: number;
   elapsedSeconds: number;
   paused: boolean;
@@ -55,15 +103,16 @@ export interface TankSaveData {
 }
 
 export interface SaveData {
-  version: 2;
+  version: 3;
   savedAt: number;
   activeTankId: TankId;
   tanks: Record<TankId, TankSaveData>;
+  collection: CollectionState;
 }
 
 export interface ActionResult {
   ok: boolean;
-  reason?: 'cooldown' | 'capacity' | 'bounds' | 'occupied' | 'not-found';
+  reason?: 'cooldown' | 'capacity' | 'bounds' | 'occupied' | 'not-found' | 'locked';
 }
 
 export type GameIntent =
@@ -86,4 +135,12 @@ export type GameIntent =
   | { type: 'rotate-decor'; id: string }
   | { type: 'remove-decor'; id: string }
   | { type: 'close-decor' }
+  | { type: 'toggle-collection' }
+  | { type: 'close-collection' }
+  | { type: 'set-collection-tab'; tab: CollectionTab }
+  | { type: 'toggle-photo-mode' }
+  | { type: 'close-photo-mode' }
+  | { type: 'capture-photo' }
+  | { type: 'save-photo'; image: string }
+  | { type: 'remove-photo'; id: string }
   | { type: 'reset-game' };

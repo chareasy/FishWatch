@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#101a19" />
     <meta name="description" content="FishWatch2 写实自然水景养成游戏" />
+    <style>
+      html, body, #app { margin: 0; background: #101a19; }
+    </style>
+    <link rel="stylesheet" href="/src/styles.css" />
     <link rel="icon" href="data:," />
     <title>FishWatch2 · 自然水景养成</title>
   </head>
@@ -12,7 +16,28 @@
     <main id="app">
       <canvas id="game-canvas" tabindex="0" aria-label="可旋转和缩放的 3D 水族箱；造景时可用方向键移动预览，回车放置"></canvas>
 
-      <div id="loading-state" role="status">正在构建水景…</div>
+      <div id="loading-state" class="loading-state" role="status" aria-live="polite">
+        <div class="loading-card">
+          <span class="loading-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M6 16c4-7 12-9 19-4-5 8-13 10-19 4Z" stroke="currentColor" stroke-width="1.6" />
+              <path d="m7 16-4-5v10l4-5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+              <circle cx="21" cy="14" r="1.2" fill="currentColor" />
+            </svg>
+          </span>
+          <div class="loading-heading">
+            <div>
+              <span class="eyebrow">FishWatch2</span>
+              <strong id="loading-title">正在加载水景</strong>
+            </div>
+            <span id="loading-percent">0%</span>
+          </div>
+          <div id="loading-progress" class="loading-progress" role="progressbar" aria-label="水景加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span id="loading-progress-fill"></span>
+          </div>
+          <p id="loading-phase">准备水族箱…</p>
+        </div>
+      </div>
 
       <header id="game-header" class="game-header">
         <div class="brand-block">
@@ -32,7 +57,7 @@
         <button id="manage-tank" class="tank-context" type="button" aria-haspopup="dialog" aria-controls="management-dialog">
           <span class="eyebrow">当前水景 · 管理</span>
           <strong id="tank-name">30L 标准方缸</strong>
-          <span id="stage-label">阶段 3 · 多缸养成</span>
+          <span id="stage-label">阶段 4 · 养成与收藏</span>
         </button>
       </header>
 
@@ -57,6 +82,10 @@
         <div class="growth-section">
           <span class="eyebrow">成长进度</span>
           <div id="fish-growth-list" class="fish-growth-list"></div>
+        </div>
+        <div class="collection-actions" aria-label="图鉴与收藏">
+          <button id="open-collection" class="care-button" type="button" aria-haspopup="dialog" aria-controls="collection-dialog">图鉴收藏</button>
+          <button id="photo-mode" class="care-button" type="button">拍照模式</button>
         </div>
         <div class="care-actions" aria-label="水质养护">
           <button id="maintain-filter" class="care-button" type="button">维护过滤</button>
@@ -124,11 +153,7 @@
           <span>已有素材</span>
           <select id="decor-select" aria-label="选择已有素材"></select>
         </label>
-        <div class="decor-tools" aria-label="装饰素材">
-          <button class="decor-tool" type="button" data-decor-kind="rock" aria-pressed="false">溪石</button>
-          <button class="decor-tool" type="button" data-decor-kind="driftwood" aria-pressed="false">沉木</button>
-          <button class="decor-tool" type="button" data-decor-kind="plant" aria-pressed="false">水草</button>
-        </div>
+        <div id="decor-tools" class="decor-tools" aria-label="装饰素材"></div>
         <div class="selection-actions">
           <button id="rotate-decor" type="button" disabled>旋转 45°</button>
           <button id="remove-decor" type="button" disabled>移除</button>
@@ -161,8 +186,46 @@
           <div id="current-fish" class="current-fish"></div>
         </section>
         <p id="management-feedback" class="management-feedback" role="status" aria-live="polite"></p>
-        <p class="management-note">鱼儿的成长时间约 7–9 分钟；水质良好、吃饱后会持续成长。移出鱼儿不会影响造景。</p>
+        <p class="management-note">鱼儿约 7–11 分钟成年，经历幼鱼、亚成鱼、成鱼三阶段；水质良好、吃饱后会持续成长。移出鱼儿不会影响造景。</p>
       </dialog>
+
+      <dialog id="collection-dialog" class="collection-dialog" aria-labelledby="collection-title">
+        <div class="management-heading">
+          <div>
+            <span class="eyebrow">长期养成记录</span>
+            <h2 id="collection-title">图鉴与水景收藏</h2>
+          </div>
+          <button id="close-collection" class="icon-button" type="button" aria-label="关闭图鉴收藏">×</button>
+        </div>
+        <p id="collection-summary" class="management-intro"></p>
+        <p id="collection-feedback" class="management-feedback" role="status" aria-live="polite"></p>
+        <div class="collection-tabs" role="tablist" aria-label="收藏分类">
+          <button id="species-tab" class="collection-tab" type="button" role="tab" data-collection-tab="species" aria-controls="species-panel" aria-selected="true">鱼类图鉴</button>
+          <button id="events-tab" class="collection-tab" type="button" role="tab" data-collection-tab="events" aria-controls="events-panel" aria-selected="false" tabindex="-1">成长事件</button>
+          <button id="photos-tab" class="collection-tab" type="button" role="tab" data-collection-tab="photos" aria-controls="photos-panel" aria-selected="false" tabindex="-1">水景照片</button>
+        </div>
+        <section id="species-panel" class="collection-panel" role="tabpanel" aria-labelledby="species-tab">
+          <div id="species-grid" class="species-grid"></div>
+        </section>
+        <section id="events-panel" class="collection-panel" role="tabpanel" aria-labelledby="events-tab" hidden>
+          <div id="event-list" class="event-list"></div>
+        </section>
+        <section id="photos-panel" class="collection-panel" role="tabpanel" aria-labelledby="photos-tab" hidden>
+          <div id="photo-grid" class="photo-grid"></div>
+        </section>
+        <p class="management-note">成长里程碑会解锁新装饰。照片保存在本机，最多保留 8 张；超出时会替换最早的一张。</p>
+      </dialog>
+
+      <div id="photo-controls" class="photo-controls" role="toolbar" aria-label="拍照模式" hidden>
+        <div>
+          <span class="eyebrow">拍照模式</span>
+          <strong>游动已暂停，可拖动视角构图</strong>
+        </div>
+        <div class="photo-control-actions">
+          <button id="cancel-photo" class="care-button" type="button">退出拍照</button>
+          <button id="capture-photo" class="care-button" type="button">拍摄并收藏</button>
+        </div>
+      </div>
 
       <div id="feedback-toast" class="feedback-toast" role="status" aria-live="polite" hidden></div>
       <button id="restore-ui" type="button" hidden>显示界面</button>

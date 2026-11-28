@@ -157,13 +157,14 @@ test('tank and fish management preserves independent aquariums across reloads', 
   expect(diagnostics?.tank).toMatchObject({ id: 'nano-20', capacityLiters: 20, maxFish: 3 });
   expect(diagnostics?.fishCount).toBe(0);
   expect(diagnostics?.decor).toHaveLength(0);
+  expect(diagnostics?.renderedDecorIds).toEqual([]);
   await expect(page.locator('.empty-message').first()).toContainText('还没有鱼');
 
-  await page.locator('[data-species-id="neon-tetra"]').click();
-  await page.locator('[data-species-id="guppy"]').click();
-  await page.locator('[data-species-id="zebra-danio"]').click();
+  await page.locator('.fish-option[data-species-id="neon-tetra"]').click();
+  await page.locator('.fish-option[data-species-id="guppy"]').click();
+  await page.locator('.fish-option[data-species-id="zebra-danio"]').click();
   await expect(page.locator('#tank-capacity')).toHaveText('3 / 3 条');
-  await expect(page.locator('[data-species-id="guppy"]')).toBeDisabled();
+  await expect(page.locator('.fish-option[data-species-id="guppy"]')).toBeDisabled();
   await page.locator('[data-fish-id]').first().click();
   diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
   expect(diagnostics?.fishCount).toBe(2);
@@ -208,7 +209,9 @@ test('runtime tank switching rebuilds the scene and decor bounds', async ({ page
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('standard-30'));
   expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(7);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('gallery-60'));
-  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(0);
+  const emptyGallery = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(emptyGallery?.decor).toHaveLength(0);
+  expect(emptyGallery?.renderedDecorIds).toEqual([]);
   await page.locator('#decor-toggle').click();
   await page.locator('[data-decor-kind="rock"]').click();
   const galleryPoint = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
@@ -220,6 +223,7 @@ test('runtime tank switching rebuilds the scene and decor bounds', async ({ page
   const restoredNano = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
   expect(restoredNano?.decor).toHaveLength(1);
   expect(restoredNano?.decor[0].kind).toBe('plant');
+  expect(restoredNano?.renderedDecorIds).toEqual(restoredNano?.decor.map((decor) => decor.id));
   expect(errors).toEqual([]);
 });
 
@@ -251,9 +255,66 @@ test('legacy version 1 saves migrate without losing the 30L aquarium', async ({ 
   expect(restored?.elapsed).toBeGreaterThanOrEqual(60);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.saveNow());
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fishwatch2-save-v1') ?? '{}'));
-  expect(saved.version).toBe(2);
+  expect(saved.version).toBe(3);
   expect(Object.keys(saved.tanks)).toEqual(['nano-20', 'standard-30', 'gallery-60']);
   expect(saved.tanks['standard-30'].fish).toHaveLength(3);
+  expect(saved.collection.discoveredSpecies).toHaveLength(3);
+  expect(saved.collection.records).toHaveLength(3);
+  expect(saved.tanks['standard-30'].fish[0]).toMatchObject({ name: '孔雀鱼 1', highestStage: 'juvenile' });
+});
+
+test('legacy version 2 saves migrate growth records and unlocks', async ({ page }) => {
+  await page.addInitScript(() => {
+    const emptyTank = () => ({
+      fish: [], food: [], decor: [], waterQuality: 100, elapsedSeconds: 0,
+      feedCooldown: 0, filterCooldown: 0, waterChangeCooldown: 0,
+    });
+    localStorage.setItem('fishwatch2-save-v1', JSON.stringify({
+      version: 2,
+      savedAt: Date.now(),
+      activeTankId: 'standard-30',
+      tanks: {
+        'nano-20': emptyTank(),
+        'standard-30': {
+          ...emptyTank(),
+          fish: [{
+            id: 'fish-1', speciesId: 'guppy', ageSeconds: 500, growthSeconds: 420,
+            health: 96, comfort: 91, hunger: 24,
+          }],
+        },
+        'gallery-60': {
+          ...emptyTank(),
+          fish: [{
+            id: 'fish-1', speciesId: 'zebra-danio', ageSeconds: 100, growthSeconds: 60,
+            health: 100, comfort: 100, hunger: 30,
+          }],
+        },
+      },
+    }));
+  });
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  const restored = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(restored?.fish[0]).toMatchObject({ name: '孔雀鱼 1', stage: 'adult', growth: 1 });
+  expect(restored?.collection).toMatchObject({
+    recordCount: 2,
+    unlockedDecor: expect.arrayContaining(['rock', 'plant', 'driftwood', 'stone-cave']),
+  });
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.saveNow());
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fishwatch2-save-v1') ?? '{}'));
+  expect(saved.version).toBe(3);
+  expect(saved.collection.records[0]).toMatchObject({ name: '孔雀鱼 1', highestStage: 'adult' });
+  expect(saved.collection.records[0].health).toBeGreaterThanOrEqual(96);
+  expect(saved.collection.records[0].health).toBeLessThan(97);
+  expect(saved.collection.records[0].comfort).toBeGreaterThan(91);
+  expect(saved.collection.records[0].comfort).toBeLessThan(92);
+  expect(saved.collection.events.filter((event: { type: string }) => event.type === 'growth')
+    .map((event: { stage: string }) => event.stage)).toEqual(['subadult', 'adult']);
+  const fishIds = Object.keys(saved.tanks).flatMap((tankId) =>
+    saved.tanks[tankId].fish.map((fish: { id: string }) => fish.id),
+  );
+  expect(new Set(fishIds).size).toBe(fishIds.length);
+  expect(new Set(saved.collection.records.map((record: { id: string }) => record.id)).size).toBe(2);
 });
 
 test('reload restores uneaten food and active cooldowns', async ({ page }) => {

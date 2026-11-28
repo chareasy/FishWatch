@@ -147,7 +147,7 @@ export class DecorField {
         const object = this.createDecor(item.kind, Math.floor((item.x + 8) * 1009 + (item.z + 8) * 9176));
         object.userData.decorId = item.id;
         object.traverse((child) => { child.userData.decorId = item.id; });
-        visual = { object, phase: item.x + item.z, sways: item.kind === 'plant' };
+        visual = { object, phase: item.x + item.z, sways: item.kind === 'plant' || item.kind === 'anubias' };
         this.visuals.set(item.id, visual);
         this.group.add(object);
       }
@@ -155,6 +155,10 @@ export class DecorField {
       visual.object.rotation.y = item.rotation;
     }
     this.setSelection(selectedId);
+  }
+
+  renderedIds(): string[] {
+    return [...this.visuals.keys()];
   }
 
   setSelection(id: string | null): void {
@@ -260,6 +264,26 @@ export class DecorField {
       wood.castShadow = true;
       wood.receiveShadow = true;
       group.add(wood);
+    } else if (kind === 'stone-cave') {
+      const interior = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10), this.assets.cabinet);
+      interior.scale.set(0.72, 0.56, 0.62);
+      interior.position.y = 0.27;
+      group.add(interior);
+      const geometry = rockGeometry();
+      const stones: Array<[number, number, number, number, number, number]> = [
+        [-0.34, 0.25, 0, 0.34, 0.46, 0.4],
+        [0.34, 0.25, 0, 0.34, 0.46, 0.4],
+        [0, 0.55, -0.02, 0.52, 0.28, 0.42],
+      ];
+      for (const [x, y, z, sx, sy, sz] of stones) {
+        const stone = new THREE.Mesh(geometry, this.assets.rock);
+        stone.position.set(x, y, z);
+        stone.scale.set(sx, sy, sz);
+        stone.rotation.set(0.08, x * 2, x * 0.2);
+        stone.castShadow = true;
+        stone.receiveShadow = true;
+        group.add(stone);
+      }
     } else {
       this.createPlant(group, definition.height, seed);
     }
@@ -290,7 +314,7 @@ export class DecorField {
       transform.position.set(Math.cos(angle) * 0.055, height * level, Math.sin(angle) * 0.055);
       transform.rotation.set(0.25 + random() * 0.4, angle, 0.55 + random() * 0.65);
       const scale = 0.48 + random() * 0.36;
-      transform.scale.set(scale, height * (0.32 + random() * 0.15), scale);
+      transform.scale.set(scale * (group.userData.decorKind === 'anubias' ? 1.8 : 1), height * (0.32 + random() * 0.15), scale);
       transform.updateMatrix();
       leaves.setMatrixAt(index, transform.matrix);
     }

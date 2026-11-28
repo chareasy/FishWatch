@@ -4,13 +4,15 @@ import type { FishSpeciesDefinition, TankDefinition } from '../game/config';
 import type { FoodPelletState } from '../game/types';
 import { disposeObject3D } from '../utils/dispose';
 
-function bodyGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeometry {
-  const profiles: Record<FishSpeciesDefinition['id'], Array<[number, number]>> = {
+function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeometry {
+  const profiles: Record<FishSpeciesDefinition['shape'], Array<[number, number]>> = {
     guppy: [[0.015, -0.53], [0.07, -0.47], [0.15, -0.34], [0.21, -0.12], [0.22, 0.08], [0.18, 0.28], [0.1, 0.44], [0.025, 0.53]],
-    'zebra-danio': [[0.012, -0.55], [0.055, -0.48], [0.11, -0.33], [0.15, -0.1], [0.145, 0.12], [0.1, 0.32], [0.045, 0.48], [0.012, 0.55]],
-    'neon-tetra': [[0.014, -0.47], [0.07, -0.4], [0.15, -0.24], [0.19, -0.02], [0.17, 0.2], [0.1, 0.37], [0.025, 0.47]],
+    danio: [[0.012, -0.55], [0.055, -0.48], [0.11, -0.33], [0.15, -0.1], [0.145, 0.12], [0.1, 0.32], [0.045, 0.48], [0.012, 0.55]],
+    tetra: [[0.014, -0.47], [0.07, -0.4], [0.15, -0.24], [0.19, -0.02], [0.17, 0.2], [0.1, 0.37], [0.025, 0.47]],
+    rasbora: [[0.012, -0.5], [0.06, -0.43], [0.13, -0.28], [0.165, -0.06], [0.16, 0.14], [0.12, 0.34], [0.055, 0.46], [0.012, 0.5]],
+    corydoras: [[0.018, -0.62], [0.075, -0.55], [0.14, -0.4], [0.185, -0.18], [0.2, 0.08], [0.18, 0.3], [0.12, 0.48], [0.045, 0.58], [0.014, 0.61]],
   };
-  const points = profiles[speciesId].map(([radius, length]) => new THREE.Vector2(radius, length));
+  const points = profiles[shape].map(([radius, length]) => new THREE.Vector2(radius, length));
   const geometry = new THREE.LatheGeometry(points, 24);
   geometry.rotateZ(-Math.PI / 2);
   const positions = geometry.attributes.position;
@@ -42,6 +44,10 @@ function tailGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeome
     shape.bezierCurveTo(-0.16, 0.13, -0.43, 0.36, -0.49, 0.31);
     shape.bezierCurveTo(-0.42, 0.12, -0.42, -0.12, -0.49, -0.31);
     shape.bezierCurveTo(-0.4, -0.35, -0.14, -0.13, 0.04, -0.045);
+  } else if (speciesId === 'peppered-corydoras') {
+    shape.quadraticCurveTo(-0.17, 0.12, -0.32, 0.18);
+    shape.quadraticCurveTo(-0.25, 0.01, -0.32, -0.18);
+    shape.quadraticCurveTo(-0.16, -0.12, 0.04, -0.045);
   } else {
     shape.quadraticCurveTo(-0.24, 0.16, -0.43, 0.25);
     shape.quadraticCurveTo(-0.34, 0.02, -0.43, -0.25);
@@ -92,29 +98,32 @@ export class Fish {
     private readonly species: FishSpeciesDefinition,
     private readonly tank: TankDefinition,
     rng: () => number,
+    readonly fishId: string,
     private readonly assets: AquariumAssets,
   ) {
     this.random = rng;
     this.phase = rng() * Math.PI * 2;
     this.group.position.set(
       (rng() - 0.5) * tank.width * 0.55,
-      0.65 + rng() * (tank.height - 1.3),
+      species.behavior === 'bottom'
+        ? 0.4 + rng() * 0.3
+        : 0.65 + rng() * (tank.height - 1.3),
       (rng() - 0.5) * tank.depth * 0.5,
     );
 
     const finMaterial = assets.fishFin.get(species.id);
     const bodyMaterial = assets.fishBody.get(species.id);
     if (!finMaterial || !bodyMaterial) throw new Error(`Missing fish materials: ${species.id}`);
-    const baseScale = species.id === 'zebra-danio' ? 0.92 : species.id === 'neon-tetra' ? 0.87 : 1;
-    this.group.scale.setScalar(baseScale);
+    const baseScale = species.baseScale;
+    this.group.scale.setScalar(baseScale * species.adultScale * 0.62);
     this.group.add(this.fineDetails);
 
-    const body = new THREE.Mesh(bodyGeometry(species.id), bodyMaterial);
-    body.scale.set(1, species.id === 'zebra-danio' ? 0.2 : 0.225, species.id === 'zebra-danio' ? 0.135 : 0.155);
+    const body = new THREE.Mesh(bodyGeometry(species.shape), bodyMaterial);
+    body.scale.set(1, species.bodyHeight, species.bodyWidth);
     body.castShadow = true;
     this.group.add(body);
 
-    this.tailPivot.position.x = -0.47;
+    this.tailPivot.position.x = species.shape === 'corydoras' ? -0.59 : -0.47;
     const tail = new THREE.Mesh(tailGeometry(species.id), finMaterial);
     tail.castShadow = true;
     this.tailPivot.add(tail);
@@ -152,6 +161,7 @@ export class Fish {
     elapsedSeconds: number,
     speed: number,
     nearestFood?: FoodPelletState,
+    schoolTarget?: THREE.Vector3,
   ): string | null {
     if (deltaSeconds <= 0) return null;
     this.retargetIn -= deltaSeconds;
@@ -165,8 +175,11 @@ export class Fish {
         this.chooseTarget(this.random);
         return nearestFood.id;
       }
-    } else if (this.group.position.distanceToSquared(this.target) < 0.04) {
-      this.chooseTarget(this.random);
+    } else {
+      if (schoolTarget && this.species.behavior === 'schooling') this.target.lerp(schoolTarget, 0.18);
+      if (this.group.position.distanceToSquared(this.target) < 0.04) {
+        this.chooseTarget(this.random);
+      }
     }
 
     this.desiredVelocity.copy(this.target).sub(this.group.position).normalize().multiplyScalar(speed);
@@ -201,8 +214,7 @@ export class Fish {
   }
 
   setGrowthScale(scale: number): void {
-    const baseScale = this.species.id === 'zebra-danio' ? 0.92 : this.species.id === 'neon-tetra' ? 0.87 : 1;
-    this.group.scale.setScalar(baseScale * scale);
+    this.group.scale.setScalar(this.species.baseScale * scale);
   }
 
   setDetailLevel(detailed: boolean): void {
@@ -223,11 +235,13 @@ export class Fish {
     this.group.rotation.y = 0;
     this.group.position.set(
       (rng() - 0.5) * this.tank.width * 0.55,
-      0.65 + rng() * (this.tank.height - 1.3),
+      this.species.behavior === 'bottom'
+        ? 0.4 + rng() * 0.3
+        : 0.65 + rng() * (this.tank.height - 1.3),
       (rng() - 0.5) * this.tank.depth * 0.5,
     );
     this.velocity.set(0, 0, 0);
-    this.setGrowthScale(1);
+    this.setGrowthScale(this.species.adultScale * 0.62);
     this.chooseTarget(rng);
     this.stabilizeVisuals();
   }
@@ -284,9 +298,13 @@ export class Fish {
   }
 
   private chooseTarget(rng: () => number): void {
+    const bottom = this.species.behavior === 'bottom';
+    const shy = this.species.behavior === 'shy';
     this.target.set(
       (rng() - 0.5) * (this.tank.width - 1.1),
-      0.55 + rng() * (this.tank.height - 1.1),
+      bottom
+        ? 0.34 + rng() * 0.3
+        : (shy ? 0.85 : 0.55) + rng() * (this.tank.height - (shy ? 1.65 : 1.1)),
       (rng() - 0.5) * (this.tank.depth - 0.7),
     );
     this.retargetIn = 2.5 + rng() * 3.5;

@@ -1,21 +1,35 @@
-import { DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_SPECIES, TANKS } from './config';
+import { DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, TANKS } from './config';
 import type { DecorKind, FishSpeciesId, TankDefinition, TankId } from './config';
 import type {
   ActionResult,
+  AquariumPhoto,
+  CollectionEvent,
+  CollectionState,
   DecorPlacementState,
   FishState,
   FoodPelletState,
   GameSnapshot,
+  GrowthStage,
   SaveData,
   TankSaveData,
 } from './types';
 
 const MAX_FOOD = 24;
 const MAX_DECOR = 18;
+const MAX_RECORDS = 120;
+const MAX_EVENTS = 80;
 const FOOD_LIFETIME = 45;
 const OFFLINE_CAP_SECONDS = 30 * 60;
 const OFFLINE_RATE = 0.35;
+const OFFLINE_STEP_SECONDS = 1;
 const TANK_IDS = Object.keys(TANKS) as TankId[];
+const STAGES: GrowthStage[] = ['juvenile', 'subadult', 'adult'];
+
+export const GROWTH_STAGE_LABELS: Record<GrowthStage, string> = {
+  juvenile: '幼鱼',
+  subadult: '亚成鱼',
+  adult: '成鱼',
+};
 
 interface MutableGameSnapshot extends GameSnapshot {
   fish: FishState[];
@@ -23,31 +37,60 @@ interface MutableGameSnapshot extends GameSnapshot {
   decor: DecorPlacementState[];
 }
 
-export type GrowthStage = 'juvenile' | 'adult';
+function createInitialCollection(): CollectionState {
+  return {
+    discoveredSpecies: [],
+    records: [],
+    events: [],
+    unlockedDecor: [...INITIAL_DECOR_KINDS],
+    photos: [],
+  };
+}
+
+function cloneCollection(collection: CollectionState): CollectionState {
+  return {
+    discoveredSpecies: [...collection.discoveredSpecies],
+    records: collection.records.map((record) => ({ ...record })),
+    events: collection.events.map((event) => ({ ...event })),
+    unlockedDecor: [...collection.unlockedDecor],
+    photos: collection.photos.map((photo) => ({ ...photo })),
+  };
+}
 
 export function growthStageFor(fish: FishState): GrowthStage {
-  return fish.growthSeconds >= FISH_SPECIES[fish.speciesId].growthSeconds ? 'adult' : 'juvenile';
+  const progress = growthProgressFor(fish);
+  if (progress >= 1 - 1e-9) return 'adult';
+  if (progress >= 0.35 - 1e-9) return 'subadult';
+  return 'juvenile';
 }
 
 export function growthProgressFor(fish: FishState): number {
   return Math.min(1, fish.growthSeconds / FISH_SPECIES[fish.speciesId].growthSeconds);
 }
 
-function createInitialSnapshot(tankId: TankId): MutableGameSnapshot {
+export function growthScaleFor(fish: FishState): number {
+  const species = FISH_SPECIES[fish.speciesId];
+  return species.adultScale * (0.62 + 0.38 * Math.pow(growthProgressFor(fish), 0.65));
+}
+
+function createInitialSnapshot(tankId: TankId, collection: CollectionState): MutableGameSnapshot {
   const isStarterTank = tankId === 'standard-30';
   return {
     activeTankId: tankId,
     fish: isStarterTank ? INITIAL_SPECIES.map((speciesId, index) => ({
       id: `fish-${index + 1}`,
       speciesId,
+      name: FISH_SPECIES[speciesId].name,
       ageSeconds: 0,
       growthSeconds: 0,
       health: 100,
       comfort: 100,
       hunger: 28,
+      highestStage: 'juvenile',
     })) : [],
     food: [],
     decor: isStarterTank ? INITIAL_DECOR.map((decor) => ({ ...decor })) : [],
+    collection,
     waterQuality: 100,
     elapsedSeconds: 0,
     paused: false,
@@ -71,15 +114,19 @@ export class GameState {
   private tanks: Record<TankId, MutableGameSnapshot>;
   private nextIds: Record<TankId, number>;
   private activeTankId: TankId = 'standard-30';
+  private collection = createInitialCollection();
+  private nextCollectionId = 1;
+  private nextFishId = 4;
 
   constructor(save?: SaveData | null) {
     this.tanks = Object.fromEntries(
-      TANK_IDS.map((tankId) => [tankId, createInitialSnapshot(tankId)]),
+      TANK_IDS.map((tankId) => [tankId, createInitialSnapshot(tankId, this.collection)]),
     ) as Record<TankId, MutableGameSnapshot>;
     this.nextIds = Object.fromEntries(
       TANK_IDS.map((tankId) => [tankId, tankId === 'standard-30' ? 4 : 1]),
     ) as Record<TankId, number>;
     if (save) this.restore(save);
+    else this.initializeCollection();
   }
 
   get snapshot(): MutableGameSnapshot {
@@ -139,22 +186,37 @@ export class GameState {
     if (this.snapshot.fish.length >= this.activeTank.maxFish) {
       return { ok: false, reason: 'capacity' };
     }
-    this.snapshot.fish.push({
-      id: `fish-${this.nextIds[this.activeTankId]++}`,
+    const sameSpeciesRecords = this.collection.records.filter((record) => record.speciesId === speciesId).length;
+    const fish: FishState = {
+      id: `fish-${this.nextFishId++}`,
       speciesId,
+      name: `${FISH_SPECIES[speciesId].name} ${sameSpeciesRecords + 1}`,
       ageSeconds: 0,
       growthSeconds: 0,
       health: 100,
       comfort: 100,
       hunger: 28,
-    });
+      highestStage: 'juvenile',
+    };
+    this.snapshot.fish.push(fish);
+    this.registerFish(fish, this.snapshot, true);
+    this.checkUnlocks(this.snapshot);
     return { ok: true };
   }
 
   removeFish(id: string): ActionResult {
     const index = this.snapshot.fish.findIndex((fish) => fish.id === id);
     if (index < 0) return { ok: false, reason: 'not-found' };
-    this.snapshot.fish.splice(index, 1);
+    const [fish] = this.snapshot.fish.splice(index, 1);
+    const record = this.collection.records.find((candidate) => candidate.id === fish.id);
+    if (record) {
+      record.removed = true;
+      record.health = fish.health;
+      record.comfort = fish.comfort;
+      record.highestStage = fish.highestStage;
+      record.ageSeconds = fish.ageSeconds;
+      record.growthSeconds = fish.growthSeconds;
+    }
     return { ok: true };
   }
 
@@ -174,6 +236,7 @@ export class GameState {
   }
 
   addDecor(kind: DecorKind, x: number, z: number, rotation = 0): ActionResult {
+    if (!this.collection.unlockedDecor.includes(kind)) return { ok: false, reason: 'locked' };
     if (this.snapshot.decor.length >= MAX_DECOR) return { ok: false, reason: 'capacity' };
     const validation = this.validatePlacement(this.snapshot, x, z, rotation, kind);
     if (!validation.ok) return { ok: false, reason: validation.reason };
@@ -221,8 +284,42 @@ export class GameState {
     rotation = 0,
     excludedId?: string,
   ): NonNullable<ActionResult['reason']> | null {
+    if (!excludedId && !this.collection.unlockedDecor.includes(kind)) return 'locked';
     const validation = this.validatePlacement(this.snapshot, x, z, rotation, kind, excludedId);
     return validation.ok ? null : validation.reason;
+  }
+
+  isDecorUnlocked(kind: DecorKind): boolean {
+    return this.collection.unlockedDecor.includes(kind);
+  }
+
+  addPhoto(
+    image: string,
+    metadata: Pick<AquariumPhoto, 'tankId' | 'waterQuality' | 'fishCount'> = {
+      tankId: this.activeTankId,
+      waterQuality: this.snapshot.waterQuality,
+      fishCount: this.snapshot.fish.length,
+    },
+  ): AquariumPhoto | null {
+    if (!image.startsWith('data:image/jpeg;base64,') || image.length > MAX_PHOTO_IMAGE_LENGTH) return null;
+    const id = `photo-${this.nextCollectionId++}`;
+    const photo: AquariumPhoto = {
+      id,
+      name: `水景 ${id.split('-').at(-1)?.padStart(2, '0')}`,
+      image,
+      createdAt: Date.now(),
+      ...metadata,
+    };
+    this.collection.photos.push(photo);
+    if (this.collection.photos.length > MAX_PHOTOS) this.collection.photos.shift();
+    return photo;
+  }
+
+  removePhoto(id: string): boolean {
+    const index = this.collection.photos.findIndex((photo) => photo.id === id);
+    if (index < 0) return false;
+    this.collection.photos.splice(index, 1);
+    return true;
   }
 
   setWaterQuality(quality: number): void {
@@ -234,13 +331,17 @@ export class GameState {
   }
 
   reset(): void {
+    this.collection = createInitialCollection();
+    this.nextCollectionId = 1;
+    this.nextFishId = 4;
     this.tanks = Object.fromEntries(
-      TANK_IDS.map((tankId) => [tankId, createInitialSnapshot(tankId)]),
+      TANK_IDS.map((tankId) => [tankId, createInitialSnapshot(tankId, this.collection)]),
     ) as Record<TankId, MutableGameSnapshot>;
     this.nextIds = Object.fromEntries(
       TANK_IDS.map((tankId) => [tankId, tankId === 'standard-30' ? 4 : 1]),
     ) as Record<TankId, number>;
     this.activeTankId = 'standard-30';
+    this.initializeCollection();
   }
 
   togglePaused(): void {
@@ -255,15 +356,20 @@ export class GameState {
       snapshot.paused = false;
       snapshot.offlineSeconds = Math.min(OFFLINE_CAP_SECONDS, seconds);
       const simulatedSeconds = snapshot.offlineSeconds * OFFLINE_RATE;
-      this.advanceTank(snapshot, simulatedSeconds);
-      this.updateTankFood(snapshot, simulatedSeconds);
+      let remaining = simulatedSeconds;
+      while (remaining > 0) {
+        const step = Math.min(OFFLINE_STEP_SECONDS, remaining);
+        this.advanceTank(snapshot, step);
+        this.updateTankFood(snapshot, step);
+        remaining -= step;
+      }
       snapshot.paused = wasPaused;
     }
   }
 
   serialize(savedAt: number): SaveData {
     return {
-      version: 2,
+      version: 3,
       savedAt,
       activeTankId: this.activeTankId,
       tanks: Object.fromEntries(TANK_IDS.map((tankId) => {
@@ -279,6 +385,7 @@ export class GameState {
           waterChangeCooldown: snapshot.waterChangeCooldown,
         }];
       })) as Record<TankId, TankSaveData>,
+      collection: cloneCollection(this.collection),
     };
   }
 
@@ -293,12 +400,31 @@ export class GameState {
     for (const snapshot of Object.values(this.tanks)) snapshot.saveError = true;
   }
 
+  private initializeCollection(): void {
+    for (const tankId of TANK_IDS) {
+      const snapshot = this.tanks[tankId];
+      for (const fish of snapshot.fish) this.registerFish(fish, snapshot, true);
+      this.checkUnlocks(snapshot);
+    }
+  }
+
   private restore(save: SaveData): void {
     this.activeTankId = save.activeTankId;
+    this.collection = cloneCollection(save.collection);
+    this.nextCollectionId = Math.max(
+      0,
+      ...save.collection.events.map((event) => Number(event.id.match(/(\d+)$/)?.[1] ?? 0)),
+      ...save.collection.photos.map((photo) => Number(photo.id.match(/(\d+)$/)?.[1] ?? 0)),
+    ) + 1;
+    this.nextFishId = Math.max(
+      3,
+      ...Object.values(save.tanks).flatMap((tank) => tank.fish.map((fish) => Number(fish.id.match(/(\d+)$/)?.[1] ?? 0))),
+      ...save.collection.records.map((record) => Number(record.id.match(/(\d+)$/)?.[1] ?? 0)),
+    ) + 1;
     for (const tankId of TANK_IDS) {
       const tank = save.tanks[tankId];
       this.tanks[tankId] = {
-        ...createInitialSnapshot(tankId),
+        ...createInitialSnapshot(tankId, this.collection),
         fish: tank.fish.map((fish) => ({ ...fish })),
         food: tank.food.map((pellet) => ({ ...pellet })),
         decor: tank.decor.map((decor) => ({ ...decor })),
@@ -310,7 +436,90 @@ export class GameState {
         lastSavedAt: save.savedAt,
       };
       this.nextIds[tankId] = nextIdAfterRestore(tank);
+      for (const fish of this.tanks[tankId].fish) this.registerFish(fish, this.tanks[tankId], false);
+      this.checkUnlocks(this.tanks[tankId]);
     }
+  }
+
+  private registerFish(fish: FishState, snapshot: MutableGameSnapshot, emitEvents: boolean): void {
+    let record = this.collection.records.find((candidate) => candidate.id === fish.id);
+    if (!record) {
+      record = {
+        id: fish.id,
+        name: fish.name,
+        speciesId: fish.speciesId,
+        tankId: snapshot.activeTankId,
+        ageSeconds: fish.ageSeconds,
+        growthSeconds: fish.growthSeconds,
+        highestStage: fish.highestStage,
+        health: fish.health,
+        comfort: fish.comfort,
+        removed: false,
+      };
+      this.collection.records.push(record);
+      this.trimRecords();
+    }
+    record.name = fish.name;
+    record.ageSeconds = fish.ageSeconds;
+    record.growthSeconds = fish.growthSeconds;
+    record.highestStage = fish.highestStage;
+    record.health = fish.health;
+    record.comfort = fish.comfort;
+    if (emitEvents && !this.collection.discoveredSpecies.includes(fish.speciesId)) {
+      this.collection.discoveredSpecies.push(fish.speciesId);
+      this.addEvent({ type: 'discovery', tankId: snapshot.activeTankId, fishId: fish.id, speciesId: fish.speciesId });
+    }
+  }
+
+  private recordGrowth(fish: FishState, snapshot: MutableGameSnapshot): void {
+    this.registerFish(fish, snapshot, true);
+    const stage = growthStageFor(fish);
+    const currentIndex = STAGES.indexOf(fish.highestStage);
+    for (let index = currentIndex + 1; index < STAGES.length; index += 1) {
+      const reached = STAGES[index];
+      if (STAGES.indexOf(stage) < index) break;
+      fish.highestStage = reached;
+      this.addEvent({
+        type: 'growth', tankId: snapshot.activeTankId, fishId: fish.id,
+        speciesId: fish.speciesId, stage: reached,
+      });
+    }
+    const record = this.collection.records.find((candidate) => candidate.id === fish.id);
+    if (record) record.highestStage = fish.highestStage;
+    this.checkUnlocks(snapshot);
+  }
+
+  private checkUnlocks(snapshot: MutableGameSnapshot): void {
+    const unlocks: DecorKind[] = [];
+    if (Object.values(this.tanks).some((tank) => tank.fish.some((fish) => fish.highestStage !== 'juvenile'))) {
+      unlocks.push('driftwood');
+    }
+    if (Object.values(this.tanks).some((tank) => tank.fish.some((fish) => fish.highestStage === 'adult'))) {
+      unlocks.push('stone-cave');
+    }
+    if (this.collection.discoveredSpecies.length >= 4) unlocks.push('anubias');
+    for (const kind of unlocks) {
+      if (this.collection.unlockedDecor.includes(kind)) continue;
+      this.collection.unlockedDecor.push(kind);
+      this.addEvent({ type: 'unlock', tankId: snapshot.activeTankId, decorKind: kind });
+    }
+  }
+
+  private addEvent(event: Omit<CollectionEvent, 'id' | 'createdAt'>): void {
+    this.collection.events.push({
+      ...event,
+      id: `event-${this.nextCollectionId++}`,
+      createdAt: Date.now(),
+    });
+    if (this.collection.events.length > MAX_EVENTS) this.collection.events.shift();
+  }
+
+  private trimRecords(): void {
+    if (this.collection.records.length <= MAX_RECORDS) return;
+    const activeIds = new Set(Object.values(this.tanks).flatMap((tank) => tank.fish.map((fish) => fish.id)));
+    const removable = this.collection.records.findIndex((record) => !activeIds.has(record.id) && record.removed);
+    if (removable >= 0) this.collection.records.splice(removable, 1);
+    else this.collection.records.shift();
   }
 
   private advanceTank(snapshot: MutableGameSnapshot, deltaSeconds: number): void {
@@ -326,7 +535,6 @@ export class GameState {
 
     for (const fish of snapshot.fish) {
       fish.ageSeconds += deltaSeconds;
-      fish.hunger = Math.min(100, fish.hunger + deltaSeconds * 0.22);
       const comfortTarget = snapshot.waterQuality >= 75
         ? 100
         : Math.max(0, Math.min(100, (snapshot.waterQuality - 30) * 2.22));
@@ -341,6 +549,8 @@ export class GameState {
           fish.growthSeconds + deltaSeconds,
         );
       }
+      fish.hunger = Math.min(100, fish.hunger + deltaSeconds * 0.22);
+      this.recordGrowth(fish, snapshot);
     }
   }
 
@@ -365,7 +575,8 @@ export class GameState {
     rotation: number,
     kind: DecorKind,
     excludedId?: string,
-  ): { ok: true } | { ok: false; reason: 'bounds' | 'occupied' } {
+  ): { ok: true } | { ok: false; reason: 'bounds' | 'occupied' | 'locked' } {
+    if (!excludedId && !this.collection.unlockedDecor.includes(kind)) return { ok: false, reason: 'locked' };
     const definition = DECOR_DEFINITIONS[kind];
     const halfWidth = (
       Math.abs(Math.cos(rotation)) * definition.width +

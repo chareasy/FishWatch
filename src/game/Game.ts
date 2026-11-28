@@ -8,9 +8,9 @@ import { AquariumWorld } from '../entities/AquariumWorld';
 import { DecorField } from '../entities/DecorField';
 import { Fish } from '../entities/Fish';
 import { FoodPellets } from '../entities/FoodPellets';
-import { FISH_SPECIES } from './config';
-import type { DecorKind } from './config';
-import { GameState, growthProgressFor, growthStageFor } from './GameState';
+import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTO_IMAGE_LENGTH } from './config';
+import type { DecorKind, FishSpeciesId } from './config';
+import { GROWTH_STAGE_LABELS, GameState, growthProgressFor, growthScaleFor, growthStageFor } from './GameState';
 import { SaveSystem } from './SaveSystem';
 import type { FoodPelletState, GameIntent } from './types';
 import { CameraRig } from '../systems/CameraRig';
@@ -28,20 +28,22 @@ export class Game {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   private readonly state: GameState;
   private readonly saveSystem = new SaveSystem();
-  private readonly assets: AquariumAssets;
-  private readonly environmentTarget: THREE.WebGLRenderTarget;
-  private world: AquariumWorld;
-  private readonly decorField: DecorField;
+  private environmentTarget!: THREE.WebGLRenderTarget;
+  private world!: AquariumWorld;
+  private decorField!: DecorField;
+  private assets!: AquariumAssets;
   private readonly foodPellets = new FoodPellets();
   private readonly fish: Fish[] = [];
-  private readonly cameraRig: CameraRig;
-  private readonly hud: Hud;
-  private readonly input: InputController;
-  private readonly placement: DecorPlacement;
-  private readonly loop: Loop;
+  private cameraRig!: CameraRig;
+  private hud!: Hud;
+  private input!: InputController;
+  private placement!: DecorPlacement;
+  private loop!: Loop;
   private readonly reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly pelletPosition = new THREE.Vector3();
   private readonly targetedFood = new Set<string>();
+  private readonly schoolCenters = new Map<FishSpeciesId, THREE.Vector3>();
+  private readonly schoolCounts = new Map<FishSpeciesId, number>();
   private rng = createSeededRandom(INITIAL_SEED);
   private simulationSeed = INITIAL_SEED;
   private keyLight: THREE.DirectionalLight | null = null;
@@ -54,13 +56,36 @@ export class Game {
   private selectedDecorId: string | null = null;
   private activeDecorTool: DecorKind | null = null;
   private managementOpen = false;
+  private collectionOpen = false;
+  private photoMode = false;
+  private capturing = false;
+  private photoCaptureVersion = 0;
+  private observedEventId: string | null = null;
+  private readonly loadingStartedAt = performance.now();
+  private initialized = false;
+  private ready = false;
+  private disposed = false;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly onLoadingProgress: (percent: number, phase: string) => void,
+  ) {
     this.renderer = createRenderer(canvas);
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.transmissionResolutionScale = 0.5;
     this.scene.background = new THREE.Color('#101a19');
     this.scene.fog = new THREE.Fog('#101a19', 24, 46);
+    const save = this.saveSystem.load();
+    this.state = new GameState(save);
+    if (save) {
+      this.state.applyOfflineProgress(Math.max(0, (Date.now() - save.savedAt) / 1000));
+    }
+    this.onLoadingProgress(8, '正在初始化水族箱…');
+  }
+
+  async start(): Promise<void> {
+    if (this.disposed || !await this.waitForPaint()) return;
+
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.environmentTarget = pmrem.fromScene(room, 0.04);
@@ -70,27 +95,24 @@ export class Game {
     pmrem.dispose();
     this.assets = new AquariumAssets();
     this.decorField = new DecorField(this.assets);
-
-    const save = this.saveSystem.load();
-    this.state = new GameState(save);
-    if (save) {
-      this.state.applyOfflineProgress(Math.max(0, (Date.now() - save.savedAt) / 1000));
-    }
+    this.onLoadingProgress(30, '正在构建玻璃、水体与底砂…');
+    if (!await this.waitForPaint()) return;
 
     this.createLighting();
     this.world = new AquariumWorld(this.state.activeTank, this.assets);
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
-
     this.syncFish();
-
     this.applyReducedMotion(this.reducedMotionQuery.matches);
     this.reducedMotionQuery.addEventListener('change', this.onReducedMotionChange);
-    this.cameraRig = new CameraRig(this.camera, canvas, this.state.activeTank);
+    this.onLoadingProgress(68, '正在布置水草与鱼儿…');
+    if (!await this.waitForPaint()) return;
+
+    this.cameraRig = new CameraRig(this.camera, this.canvas, this.state.activeTank);
     this.hud = new Hud((intent) => this.handleIntent(intent));
     this.input = new InputController((intent) => this.handleIntent(intent));
     this.placement = new DecorPlacement(
-      canvas,
+      this.canvas,
       this.camera,
       this.state.activeTank,
       this.decorField,
@@ -101,45 +123,61 @@ export class Game {
       (delta) => this.update(delta),
       () => this.render(),
     );
-
     resizeRenderer(this.renderer, this.camera, MAX_DPR);
     this.hud.setDecorState(false, null, null);
     this.hud.update(this.state.getSnapshot());
-    this.hud.setReady();
-    if (save && this.state.getSnapshot().offlineSeconds > 1) {
+    if (this.state.getSnapshot().offlineSeconds > 1) {
       const minutes = Math.floor(this.state.getSnapshot().offlineSeconds / 60);
       this.hud.showFeedback(`欢迎回来，已结算 ${minutes} 分钟离线成长（最多 30 分钟）。`);
     }
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('pagehide', this.onPageHide);
     this.installTestHooks();
+    this.observedEventId = this.state.getSnapshot().collection.events.at(-1)?.id ?? null;
+    this.initialized = true;
+    this.publishDiagnostics();
+    this.onLoadingProgress(88, '正在绘制首帧…');
+
+    this.render();
+    this.loop.start();
+    if (!await this.waitForPaint()) return;
+    this.onLoadingProgress(94, '正在完成鱼儿与光影…');
+    if (!await this.waitForPaint()) return;
+    this.onLoadingProgress(100, '水景已就绪');
+    const remainingLoadingTime = Math.max(180, 480 - (performance.now() - this.loadingStartedAt));
+    await new Promise<void>((resolve) => window.setTimeout(resolve, remainingLoadingTime));
+    if (this.disposed) return;
+    this.ready = true;
+    this.hud.setReady();
     this.publishDiagnostics();
   }
 
-  start(): void {
-    this.loop.start();
-  }
-
   dispose(): void {
-    this.save();
-    this.loop.stop();
-    this.input.dispose();
-    this.placement.dispose();
-    this.hud.dispose();
-    this.cameraRig.dispose();
+    this.disposed = true;
+    if (this.initialized) this.save();
+    this.loop?.stop();
+    this.input?.dispose();
+    this.placement?.dispose();
+    this.hud?.dispose();
+    this.cameraRig?.dispose();
     this.reducedMotionQuery.removeEventListener('change', this.onReducedMotionChange);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('pagehide', this.onPageHide);
     this.keyLight?.shadow.dispose();
     for (const entity of this.fish) entity.dispose();
     this.foodPellets.dispose();
-    this.decorField.dispose();
-    this.world.dispose();
-    this.assets.dispose();
-    this.environmentTarget.dispose();
+    this.decorField?.dispose();
+    this.world?.dispose();
+    this.assets?.dispose();
+    this.environmentTarget?.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
     window.__THREE_GAME_TEST_HOOKS__ = undefined;
+  }
+
+  private async waitForPaint(): Promise<boolean> {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    return !this.disposed;
   }
 
   private update(deltaSeconds: number): void {
@@ -166,7 +204,7 @@ export class Game {
   }
 
   private simulate(deltaSeconds: number): void {
-    const paused = this.state.getSnapshot().paused || this.screenshotPaused;
+    const paused = this.state.getSnapshot().paused || this.screenshotPaused || this.photoMode;
     if (!paused) {
       this.state.advance(deltaSeconds);
       this.state.updateFood(deltaSeconds);
@@ -178,10 +216,24 @@ export class Game {
     this.decorField.update(animationElapsed);
 
     const snapshot = this.state.getSnapshot();
+    this.schoolCenters.clear();
+    this.schoolCounts.clear();
+    for (const entity of this.fish) {
+      const fishState = snapshot.fish.find((fish) => fish.id === entity.fishId);
+      if (!fishState || FISH_SPECIES[fishState.speciesId].behavior !== 'schooling') continue;
+      const center = this.schoolCenters.get(fishState.speciesId) ?? new THREE.Vector3();
+      center.add(entity.group.position);
+      this.schoolCenters.set(fishState.speciesId, center);
+      this.schoolCounts.set(fishState.speciesId, (this.schoolCounts.get(fishState.speciesId) ?? 0) + 1);
+    }
+    for (const [speciesId, center] of this.schoolCenters) {
+      center.divideScalar(this.schoolCounts.get(speciesId) ?? 1);
+    }
+
     this.targetedFood.clear();
-    for (let index = 0; index < this.fish.length; index += 1) {
-      const entity = this.fish[index];
-      const fishState = snapshot.fish[index];
+    for (const entity of this.fish) {
+      const fishState = snapshot.fish.find((fish) => fish.id === entity.fishId);
+      if (!fishState) continue;
       const species = FISH_SPECIES[fishState.speciesId];
       let nearestFood: FoodPelletState | null = null;
       let nearestDistance = Number.POSITIVE_INFINITY;
@@ -197,7 +249,10 @@ export class Game {
       const comfortSpeed = 0.55 + fishState.comfort / 100 * 0.45;
       if (nearestFood) this.targetedFood.add(nearestFood.id);
       const hungerSpeed = fishState.hunger > 85 ? 0.75 : 1;
-      entity.setGrowthScale(1 + (species.adultScale - 1) * Math.sqrt(growthProgressFor(fishState)));
+      entity.setGrowthScale(growthScaleFor(fishState));
+      const schoolTarget = (this.schoolCounts.get(fishState.speciesId) ?? 0) > 1
+        ? this.schoolCenters.get(fishState.speciesId)
+        : undefined;
       const eatenId = this.reducedMotion && !paused && nearestFood
         ? entity.tryConsumeFood(nearestFood, 16) ? nearestFood.id : null
         : entity.update(
@@ -205,10 +260,12 @@ export class Game {
           animationElapsed,
           species.speed * comfortSpeed * hungerSpeed * (nearestFood ? 1.3 : 1),
           nearestFood ?? undefined,
+          schoolTarget,
         );
       if (eatenId) this.state.consumeFood(eatenId, fishState.id);
     }
     this.foodPellets.sync(snapshot.food);
+    this.observeCollectionEvents();
   }
 
   private render(): void {
@@ -220,11 +277,38 @@ export class Game {
       this.setManagementOpen(!this.managementOpen);
     } else if (intent.type === 'close-management') {
       this.setManagementOpen(false);
+    } else if (intent.type === 'toggle-collection') {
+      this.setCollectionOpen(!this.collectionOpen);
+    } else if (intent.type === 'close-collection') {
+      this.setCollectionOpen(false);
+    } else if (intent.type === 'set-collection-tab') {
+      this.hud.setCollectionTab(intent.tab);
+    } else if (intent.type === 'toggle-photo-mode') {
+      this.setPhotoMode(!this.photoMode);
+    } else if (intent.type === 'close-photo-mode') {
+      this.setPhotoMode(false);
+    } else if (intent.type === 'capture-photo') {
+      void this.capturePhoto();
+    } else if (intent.type === 'save-photo') {
+      const photo = this.state.addPhoto(intent.image);
+      if (photo) {
+        this.save();
+        this.hud.showFeedback(`已收藏「${photo.name}」，共 ${this.state.getSnapshot().collection.photos.length} 张。`);
+      } else {
+        this.hud.showFeedback('照片无法保存，请稍后重试。');
+      }
+    } else if (intent.type === 'remove-photo') {
+      if (this.state.removePhoto(intent.id)) {
+        this.save();
+        this.hud.showFeedback('已从水景收藏中移除。');
+      }
     } else if (intent.type === 'select-tank') {
+      this.setPhotoMode(false);
       if (this.state.selectTank(intent.tankId)) {
         this.setDecorOpen(false);
         this.rebuildTankWorld();
         this.syncFish();
+        this.syncDecor();
         this.foodPellets.sync(this.state.getSnapshot().food);
         this.cameraRig.setTank(this.state.activeTank);
         this.placement.setTank(this.state.activeTank);
@@ -232,11 +316,19 @@ export class Game {
         this.hud.showFeedback(`已切换到${this.state.activeTank.name}，各缸进度独立保存。`);
       }
     } else if (intent.type === 'add-fish') {
+      const previousEventId = this.state.getSnapshot().collection.events.at(-1)?.id;
       const result = this.state.addFish(intent.speciesId);
       if (result.ok) {
         this.syncFish();
         this.save();
-        this.hud.showFeedback(`已加入一条${FISH_SPECIES[intent.speciesId].name}。`);
+        const latest = this.state.getSnapshot().collection.events.at(-1);
+        if (latest && latest.id !== previousEventId && latest.type === 'discovery') {
+          this.hud.showFeedback(`图鉴新记录：${FISH_SPECIES[intent.speciesId].name}。`);
+        } else if (latest && latest.id !== previousEventId && latest.type === 'unlock') {
+          this.hud.showFeedback(`装饰解锁：${DECOR_DEFINITIONS[latest.decorKind!].name}。`);
+        } else {
+          this.hud.showFeedback(`已加入一条${FISH_SPECIES[intent.speciesId].name}。`);
+        }
       } else {
         this.hud.showFeedback('当前缸体空间不足，请换更大的缸。');
       }
@@ -317,6 +409,8 @@ export class Game {
         this.placement.setTank(this.state.activeTank);
       }
       this.setManagementOpen(false);
+      this.setCollectionOpen(false);
+      this.setPhotoMode(false);
       this.resetVisuals();
       this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
       this.setDecorOpen(false);
@@ -330,8 +424,33 @@ export class Game {
 
   private setManagementOpen(open: boolean): void {
     this.managementOpen = open;
-    if (open) this.setDecorOpen(false);
+    if (open) {
+      this.setCollectionOpen(false);
+      this.setPhotoMode(false);
+      this.setDecorOpen(false);
+    }
     this.hud.setManagementOpen(open);
+  }
+
+  private setCollectionOpen(open: boolean): void {
+    this.collectionOpen = open;
+    if (open) {
+      this.setManagementOpen(false);
+      this.setPhotoMode(false);
+      this.setDecorOpen(false);
+    }
+    this.hud.setCollectionOpen(open);
+  }
+
+  private setPhotoMode(open: boolean): void {
+    this.photoMode = open;
+    if (!open) this.photoCaptureVersion += 1;
+    if (open) {
+      this.setManagementOpen(false);
+      this.setCollectionOpen(false);
+      this.setDecorOpen(false);
+    }
+    this.hud.setPhotoMode(open);
   }
 
   private rebuildTankWorld(): void {
@@ -350,8 +469,8 @@ export class Game {
     }
     this.fish.length = 0;
     for (const fishState of this.state.getSnapshot().fish) {
-      const entity = new Fish(FISH_SPECIES[fishState.speciesId], this.state.activeTank, this.rng, this.assets);
-      entity.setGrowthScale(1 + (FISH_SPECIES[fishState.speciesId].adultScale - 1) * Math.sqrt(growthProgressFor(fishState)));
+      const entity = new Fish(FISH_SPECIES[fishState.speciesId], this.state.activeTank, this.rng, fishState.id, this.assets);
+      entity.setGrowthScale(growthScaleFor(fishState));
       const compactDetails = window.matchMedia('(pointer: coarse)').matches && this.state.getSnapshot().fish.length > 4;
       entity.setDetailLevel(!compactDetails);
       if (this.reducedMotion) entity.stabilizeVisuals();
@@ -363,6 +482,10 @@ export class Game {
 
   private setDecorOpen(open: boolean): void {
     this.decorOpen = open;
+    if (open) {
+      this.setCollectionOpen(false);
+      this.setPhotoMode(false);
+    }
     this.placement.setEditing(open);
     if (!open) {
       this.activeDecorTool = null;
@@ -384,8 +507,82 @@ export class Game {
   private placementError(reason: string | undefined): string {
     if (reason === 'bounds') return '超出缸内边界，请换一个位置。';
     if (reason === 'occupied') return '这里与已有素材占地冲突。';
+    if (reason === 'locked') return `素材尚未解锁：${DECOR_DEFINITIONS[this.activeDecorTool ?? 'rock'].unlockHint}。`;
     if (reason === 'capacity') return '素材数量已达到上限。';
     return '当前无法完成操作。';
+  }
+
+  private async capturePhoto(): Promise<boolean> {
+    if (this.capturing || !this.photoMode) return false;
+    const captureVersion = ++this.photoCaptureVersion;
+    const snapshot = this.state.getSnapshot();
+    const metadata = {
+      tankId: snapshot.activeTankId,
+      waterQuality: snapshot.waterQuality,
+      fishCount: snapshot.fish.length,
+    };
+    this.capturing = true;
+    this.hud.setCapturing(true);
+    try {
+      this.render();
+      const blob = await new Promise<Blob | null>((resolve) => {
+        this.canvas.toBlob(resolve, 'image/jpeg', 0.86);
+      });
+      if (!blob) throw new Error('Canvas export failed');
+      const image = await this.preparePhoto(blob);
+      if (captureVersion !== this.photoCaptureVersion || !this.photoMode) return false;
+      const photo = this.state.addPhoto(image, metadata);
+      if (!photo) throw new Error('Photo is too large');
+      this.save();
+      this.setPhotoMode(false);
+      this.setCollectionOpen(true);
+      this.hud.setCollectionTab('photos');
+      this.hud.showFeedback(`已收藏「${photo.name}」，共 ${this.state.getSnapshot().collection.photos.length} 张。`);
+      this.publishDiagnostics();
+      return true;
+    } catch {
+      this.hud.showFeedback('拍照失败，请稍后重试。');
+      return false;
+    } finally {
+      this.capturing = false;
+      this.hud.setCapturing(false);
+    }
+  }
+
+  private async preparePhoto(blob: Blob): Promise<string> {
+    const bitmap = await createImageBitmap(blob);
+    const output = document.createElement('canvas');
+    const context = output.getContext('2d');
+    if (!context) {
+      bitmap.close();
+      throw new Error('Photo canvas unavailable');
+    }
+    try {
+      for (const [maxWidth, quality] of [[960, 0.76], [800, 0.7], [640, 0.64]] as const) {
+        const scale = Math.min(1, maxWidth / bitmap.width);
+        output.width = Math.max(1, Math.round(bitmap.width * scale));
+        output.height = Math.max(1, Math.round(bitmap.height * scale));
+        context.drawImage(bitmap, 0, 0, output.width, output.height);
+        const image = output.toDataURL('image/jpeg', quality);
+        if (image.length <= MAX_PHOTO_IMAGE_LENGTH) return image;
+      }
+      throw new Error('Photo is too large');
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  private observeCollectionEvents(): void {
+    const latest = this.state.getSnapshot().collection.events.at(-1);
+    if (!latest || latest.id === this.observedEventId) return;
+    this.observedEventId = latest.id;
+    if (latest.type === 'growth' && latest.speciesId && latest.stage) {
+      this.hud.showFeedback(`${FISH_SPECIES[latest.speciesId].name}已成长为${GROWTH_STAGE_LABELS[latest.stage]}。`);
+    } else if (latest.type === 'unlock' && latest.decorKind) {
+      this.hud.showFeedback(`装饰解锁：${DECOR_DEFINITIONS[latest.decorKind].name}。`);
+    } else if (latest.type === 'discovery' && latest.speciesId) {
+      this.hud.showFeedback(`图鉴新记录：${FISH_SPECIES[latest.speciesId].name}。`);
+    }
   }
 
   private createLighting(): void {
@@ -423,7 +620,7 @@ export class Game {
         this.rng = createSeededRandom(value);
       },
       setState: (name: string) => {
-        if (!['aquarium-ready', 'paused', 'nano-20-empty', 'gallery-60-full'].includes(name)) {
+        if (!['aquarium-ready', 'paused', 'nano-20-empty', 'gallery-60-full', 'six-species', 'adult-milestones'].includes(name)) {
           throw new Error(`Unknown test state: ${name}`);
         }
         this.screenshotPaused = false;
@@ -435,7 +632,7 @@ export class Game {
           this.cameraRig.setTank(this.state.activeTank);
           this.placement.setTank(this.state.activeTank);
         }
-        if (name === 'nano-20-empty' || name === 'gallery-60-full') {
+        if (['nano-20-empty', 'gallery-60-full', 'six-species', 'adult-milestones'].includes(name)) {
           const tankId = name === 'nano-20-empty' ? 'nano-20' : 'gallery-60';
           this.state.selectTank(tankId);
           this.rebuildTankWorld();
@@ -447,13 +644,20 @@ export class Game {
           for (let index = 0; index < this.state.activeTank.maxFish; index += 1) {
             this.state.addFish(speciesIds[index % speciesIds.length]);
           }
+        } else if (name === 'six-species' || name === 'adult-milestones') {
+          const speciesIds = Object.keys(FISH_SPECIES) as FishSpeciesId[];
+          for (const speciesId of speciesIds) this.state.addFish(speciesId);
+          if (name === 'adult-milestones') this.state.advance(660);
         }
         this.setManagementOpen(false);
+        this.setCollectionOpen(false);
+        this.setPhotoMode(false);
         this.state.setPaused(name === 'paused');
         this.setDecorOpen(false);
         this.resetVisuals();
         this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
         this.hud.update(this.state.getSnapshot());
+        this.observedEventId = this.state.getSnapshot().collection.events.at(-1)?.id ?? null;
         this.render();
         this.publishDiagnostics();
         return { state: name };
@@ -481,6 +685,7 @@ export class Game {
       saveNow: () => {
         this.save();
       },
+      capturePhoto: () => this.capturePhoto(),
       projectDecorPoint: (x: number, z: number) => this.placement.projectPoint(x, z),
       setPausedForScreenshot: (paused: boolean) => {
         this.screenshotPaused = paused;
@@ -540,10 +745,10 @@ export class Game {
     const info = this.renderer.info;
     const snapshot = this.state.getSnapshot();
     window.__THREE_GAME_DIAGNOSTICS__ = {
-      ready: true,
+      ready: this.ready,
       frame: this.frame,
       elapsed: snapshot.elapsedSeconds,
-      paused: snapshot.paused || this.screenshotPaused,
+      paused: snapshot.paused || this.screenshotPaused || this.photoMode,
       reducedMotion: this.reducedMotion,
       tank: {
         id: snapshot.activeTankId,
@@ -551,21 +756,40 @@ export class Game {
         maxFish: this.state.activeTank.maxFish,
       },
       managementOpen: this.managementOpen,
+      collectionOpen: this.collectionOpen,
+      photoMode: this.photoMode,
+      capturing: this.capturing,
       fishCount: snapshot.fish.length,
-      fish: this.fish.map((entity, index) => ({
-        id: snapshot.fish[index].id,
-        position: {
-          x: entity.group.position.x,
-          y: entity.group.position.y,
-          z: entity.group.position.z,
-        },
-        growth: growthProgressFor(snapshot.fish[index]),
-        stage: growthStageFor(snapshot.fish[index]),
-        comfort: snapshot.fish[index].comfort,
-        hunger: snapshot.fish[index].hunger,
-      })),
+      fish: this.fish.map((entity) => {
+        const fish = snapshot.fish.find((candidate) => candidate.id === entity.fishId)!;
+        return {
+          id: fish.id,
+          speciesId: fish.speciesId,
+          name: fish.name,
+          position: {
+            x: entity.group.position.x,
+            y: entity.group.position.y,
+            z: entity.group.position.z,
+          },
+          growth: growthProgressFor(fish),
+          stage: growthStageFor(fish),
+          comfort: fish.comfort,
+          hunger: fish.hunger,
+          health: fish.health,
+          ageSeconds: fish.ageSeconds,
+        };
+      }),
       foodCount: snapshot.food.length,
       decor: snapshot.decor.map((decor) => ({ ...decor })),
+      renderedDecorIds: this.decorField.renderedIds(),
+      collection: {
+        discoveredSpecies: [...snapshot.collection.discoveredSpecies],
+        recordCount: snapshot.collection.records.length,
+        eventCount: snapshot.collection.events.length,
+        latestEvent: snapshot.collection.events.at(-1) ?? null,
+        unlockedDecor: [...snapshot.collection.unlockedDecor],
+        photoCount: snapshot.collection.photos.length,
+      },
       placement: {
         open: this.decorOpen,
         tool: this.activeDecorTool,

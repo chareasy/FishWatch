@@ -164,16 +164,31 @@ function scaleTexture(speciesId: FishSpeciesId): THREE.CanvasTexture {
       }
     }
 
-    if (speciesId === 'neon-tetra') {
-      context.fillStyle = 'rgba(77,221,216,0.82)';
+    if (speciesId === 'neon-tetra' || speciesId === 'rummy-nose-tetra') {
+      context.fillStyle = speciesId === 'neon-tetra' ? 'rgba(77,221,216,0.82)' : 'rgba(116,183,181,0.52)';
       context.fillRect(0, height * 0.39, width, height * 0.13);
       context.fillStyle = 'rgba(194,73,54,0.76)';
       context.fillRect(0, height * 0.64, width, height * 0.17);
+      if (speciesId === 'rummy-nose-tetra') {
+        context.fillStyle = 'rgba(184,62,48,0.9)';
+        context.fillRect(width * 0.86, height * 0.32, width * 0.14, height * 0.34);
+        context.fillRect(0, height * 0.42, width * 0.16, height * 0.16);
+      }
     } else if (speciesId === 'guppy') {
       for (let index = 0; index < 90; index += 1) {
         context.fillStyle = `rgba(245,190,91,${0.18 + random() * 0.35})`;
         context.beginPath();
         context.arc(random() * width, height * (0.25 + random() * 0.5), 1 + random() * 2.8, 0, Math.PI * 2);
+        context.fill();
+      }
+    } else if (speciesId === 'blue-eye-rasbora') {
+      context.fillStyle = 'rgba(207,182,104,0.42)';
+      context.fillRect(0, height * 0.46, width, height * 0.08);
+    } else if (speciesId === 'peppered-corydoras') {
+      for (let index = 0; index < 150; index += 1) {
+        context.fillStyle = `rgba(38,43,36,${0.2 + random() * 0.38})`;
+        context.beginPath();
+        context.arc(random() * width, random() * height, 0.8 + random() * 1.7, 0, Math.PI * 2);
         context.fill();
       }
     }
@@ -344,7 +359,7 @@ export class AquariumAssets {
         metalness: 0.04,
         clearcoat: 0.72,
         clearcoatRoughness: 0.16,
-        iridescence: speciesId === 'neon-tetra' ? 0.45 : 0.18,
+        iridescence: speciesId === 'neon-tetra' || speciesId === 'rummy-nose-tetra' ? 0.45 : 0.18,
         iridescenceIOR: 1.3,
         iridescenceThicknessRange: [120, 380],
       })));

@@ -1,7 +1,7 @@
-import { DECOR_DEFINITIONS, FISH_SPECIES, TANKS } from '../game/config';
+import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, TANKS } from '../game/config';
 import type { DecorKind, FishSpeciesId, TankId } from '../game/config';
-import { growthProgressFor, growthStageFor } from '../game/GameState';
-import type { GameIntent, GameSnapshot } from '../game/types';
+import { GROWTH_STAGE_LABELS, growthProgressFor, growthStageFor } from '../game/GameState';
+import type { CollectionEvent, CollectionTab, GameIntent, GameSnapshot } from '../game/types';
 
 interface GrowthRow {
   root: HTMLElement;
@@ -15,6 +15,24 @@ interface ManagedFishRow {
   root: HTMLElement;
   value: HTMLElement;
   fill: HTMLElement;
+}
+
+const FISH_BEHAVIOR_LABELS = {
+  calm: '温和巡游',
+  schooling: '喜欢群游',
+  shy: '略为羞怯',
+  bottom: '底栖活动',
+};
+
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
 
 export class Hud {
@@ -38,11 +56,12 @@ export class Hud {
   private readonly decorToggle = this.getElement<HTMLButtonElement>('#decor-toggle');
   private readonly decorInstruction = this.getElement('#decor-instruction');
   private readonly decorSelect = this.getElement<HTMLSelectElement>('#decor-select');
+  private readonly decorToolsContainer = this.getElement('#decor-tools');
+  private readonly decorTools: HTMLButtonElement[] = [];
   private readonly resetGameButton = this.getElement<HTMLButtonElement>('#reset-game');
   private readonly closeDecorButton = this.getElement<HTMLButtonElement>('#close-decor');
   private readonly rotateButton = this.getElement<HTMLButtonElement>('#rotate-decor');
   private readonly removeButton = this.getElement<HTMLButtonElement>('#remove-decor');
-  private readonly decorTools = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-decor-kind]'));
   private readonly feedback = this.getElement('#feedback-toast');
   private readonly manageButton = this.getElement<HTMLButtonElement>('#manage-tank');
   private readonly managementDialog = this.getElement<HTMLDialogElement>('#management-dialog');
@@ -53,6 +72,19 @@ export class Hud {
   private readonly tankCapacity = this.getElement('#tank-capacity');
   private readonly managementFeedback = this.getElement('#management-feedback');
   private readonly growthList = this.getElement('#fish-growth-list');
+  private readonly openCollectionButton = this.getElement<HTMLButtonElement>('#open-collection');
+  private readonly photoModeButton = this.getElement<HTMLButtonElement>('#photo-mode');
+  private readonly collectionDialog = this.getElement<HTMLDialogElement>('#collection-dialog');
+  private readonly closeCollectionButton = this.getElement<HTMLButtonElement>('#close-collection');
+  private readonly collectionSummary = this.getElement('#collection-summary');
+  private readonly collectionFeedback = this.getElement('#collection-feedback');
+  private readonly speciesGrid = this.getElement('#species-grid');
+  private readonly eventList = this.getElement('#event-list');
+  private readonly photoGrid = this.getElement('#photo-grid');
+  private readonly collectionTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-collection-tab]'));
+  private readonly photoControls = this.getElement('#photo-controls');
+  private readonly capturePhotoButton = this.getElement<HTMLButtonElement>('#capture-photo');
+  private readonly cancelPhotoButton = this.getElement<HTMLButtonElement>('#cancel-photo');
   private readonly growthRows = new Map<string, GrowthRow>();
   private readonly managedFishRows = new Map<string, ManagedFishRow>();
   private readonly tankButtons = new Map<TankId, HTMLButtonElement>();
@@ -67,6 +99,8 @@ export class Hud {
   private captureHidden = false;
   private decorOpen = false;
   private managementOpen = false;
+  private collectionOpen = false;
+  private photoMode = false;
   private selectedDecorId: string | null = null;
   private activeTool: DecorKind | null = null;
   private focusBeforeHidden: HTMLElement | null = null;
@@ -74,6 +108,9 @@ export class Hud {
   private decorSignature = '';
   private growthSignature = '';
   private managedFishSignature = '';
+  private speciesCollectionSignature: string | null = null;
+  private eventCollectionSignature: string | null = null;
+  private photoCollectionSignature: string | null = null;
 
   constructor(private readonly onIntent: (intent: GameIntent) => void) {
     this.getElement('#reset-camera').addEventListener('click', this.onResetCamera);
@@ -96,13 +133,24 @@ export class Hud {
     this.tankOptions.addEventListener('click', this.onTankOption);
     this.fishOptions.addEventListener('click', this.onFishOption);
     this.currentFish.addEventListener('click', this.onRemoveFish);
-    for (const button of this.decorTools) button.addEventListener('click', this.onDecorTool);
+    this.openCollectionButton.addEventListener('click', this.onToggleCollection);
+    this.photoModeButton.addEventListener('click', this.onTogglePhotoMode);
+    this.closeCollectionButton.addEventListener('click', this.onCloseCollection);
+    this.collectionDialog.addEventListener('close', this.onCollectionDialogClose);
+    this.collectionDialog.addEventListener('click', this.onCollectionBackdrop);
+    this.collectionTabs.forEach((button) => button.addEventListener('click', this.onCollectionTab));
+    this.photoGrid.addEventListener('click', this.onPhotoAction);
+    this.capturePhotoButton.addEventListener('click', this.onCapturePhoto);
+    this.cancelPhotoButton.addEventListener('click', this.onClosePhotoMode);
+    document.addEventListener('keydown', this.onCollectionKeydown);
     this.createTankOptions();
     this.createFishOptions();
+    this.createDecorTools();
   }
 
   setReady(): void {
     this.app.dataset.ready = 'true';
+    this.getElement('#loading-state').hidden = true;
   }
 
   update(snapshot: Readonly<GameSnapshot>): void {
@@ -127,6 +175,7 @@ export class Hud {
     this.syncGrowthRows(snapshot);
     this.syncManagement(snapshot);
     this.syncDecorOptions(snapshot);
+    this.syncCollection(snapshot);
     this.updateCooldown(this.feedButton, this.feedLabel, '投喂', snapshot.feedCooldown);
     this.updateCooldown(this.filterButton, this.filterButton, '维护过滤', snapshot.filterCooldown);
     this.updateCooldown(this.waterChangeButton, this.waterChangeButton, '换水 25%', snapshot.waterChangeCooldown);
@@ -174,8 +223,52 @@ export class Hud {
     }
   }
 
+  setCollectionOpen(open: boolean): void {
+    if (open === this.collectionOpen) return;
+    this.collectionOpen = open;
+    this.openCollectionButton.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.collectionFeedback.textContent = '';
+      this.collectionDialog.showModal();
+      this.closeCollectionButton.focus({ preventScroll: true });
+    } else if (this.collectionDialog.open) {
+      this.collectionDialog.close();
+    }
+  }
+
+  setCollectionTab(tab: CollectionTab): void {
+    for (const button of this.collectionTabs) {
+      const active = button.dataset.collectionTab === tab;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+      const panel = document.getElementById(`${button.dataset.collectionTab}-panel`);
+      if (panel) panel.hidden = !active;
+    }
+  }
+
+  setPhotoMode(open: boolean): void {
+    if (open === this.photoMode) return;
+    this.photoMode = open;
+    this.app.classList.toggle('photo-mode', open);
+    this.photoControls.hidden = !open;
+    this.photoModeButton.setAttribute('aria-pressed', String(open));
+    this.applyUiInteractivity();
+    if (open) {
+      this.capturePhotoButton.focus({ preventScroll: true });
+    } else if (this.photoControls.contains(document.activeElement)) {
+      this.photoModeButton.focus({ preventScroll: true });
+    }
+  }
+
+  setCapturing(capturing: boolean): void {
+    this.capturePhotoButton.disabled = capturing;
+    this.capturePhotoButton.textContent = capturing ? '正在拍摄…' : '拍摄并收藏';
+    this.capturePhotoButton.setAttribute('aria-busy', String(capturing));
+  }
+
   showFeedback(message: string): void {
     this.managementFeedback.textContent = message;
+    this.collectionFeedback.textContent = message;
     window.clearTimeout(this.feedbackTimer);
     this.feedback.textContent = message;
     this.feedback.hidden = false;
@@ -193,6 +286,8 @@ export class Hud {
     this.uiHidden = hidden;
     if (hidden && this.decorOpen) this.emit({ type: 'close-decor' });
     if (hidden && this.managementOpen) this.emit({ type: 'close-management' });
+    if (hidden && this.collectionOpen) this.emit({ type: 'close-collection' });
+    if (hidden && this.photoMode) this.emit({ type: 'close-photo-mode' });
     this.app.classList.toggle('ui-hidden', hidden);
     this.restoreButton.hidden = !hidden;
     this.cleanViewButton.setAttribute('aria-pressed', String(hidden));
@@ -208,6 +303,8 @@ export class Hud {
   setCaptureHidden(hidden: boolean): void {
     this.captureHidden = hidden;
     if (hidden && this.managementOpen) this.emit({ type: 'close-management' });
+    if (hidden && this.collectionOpen) this.emit({ type: 'close-collection' });
+    if (hidden && this.photoMode) this.emit({ type: 'close-photo-mode' });
     this.app.classList.toggle('capture-hidden', hidden);
     this.applyUiInteractivity();
     if (hidden && document.activeElement instanceof HTMLElement && this.app.contains(document.activeElement)) {
@@ -237,6 +334,16 @@ export class Hud {
     this.tankOptions.removeEventListener('click', this.onTankOption);
     this.fishOptions.removeEventListener('click', this.onFishOption);
     this.currentFish.removeEventListener('click', this.onRemoveFish);
+    this.openCollectionButton.removeEventListener('click', this.onToggleCollection);
+    this.photoModeButton.removeEventListener('click', this.onTogglePhotoMode);
+    this.closeCollectionButton.removeEventListener('click', this.onCloseCollection);
+    this.collectionDialog.removeEventListener('close', this.onCollectionDialogClose);
+    this.collectionDialog.removeEventListener('click', this.onCollectionBackdrop);
+    this.collectionTabs.forEach((button) => button.removeEventListener('click', this.onCollectionTab));
+    this.photoGrid.removeEventListener('click', this.onPhotoAction);
+    this.capturePhotoButton.removeEventListener('click', this.onCapturePhoto);
+    this.cancelPhotoButton.removeEventListener('click', this.onClosePhotoMode);
+    document.removeEventListener('keydown', this.onCollectionKeydown);
     for (const button of this.decorTools) button.removeEventListener('click', this.onDecorTool);
   }
 
@@ -272,13 +379,27 @@ export class Hud {
       const name = document.createElement('strong');
       name.textContent = species.name;
       const detail = document.createElement('small');
-      detail.textContent = `约 ${Math.round(species.growthSeconds / 60)} 分钟成年`;
+      detail.textContent = `${FISH_BEHAVIOR_LABELS[species.behavior]} · 约 ${Math.round(species.growthSeconds / 60)} 分钟成年`;
       const action = document.createElement('span');
       action.className = 'fish-option-action';
       action.textContent = '加入一条';
       button.append(swatch, name, detail, action);
       this.fishOptions.append(button);
       this.fishButtons.set(species.id, button);
+    }
+  }
+
+  private createDecorTools(): void {
+    for (const [kind, definition] of Object.entries(DECOR_DEFINITIONS) as Array<[DecorKind, typeof DECOR_DEFINITIONS[DecorKind]]>) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'decor-tool';
+      button.dataset.decorKind = kind;
+      button.textContent = definition.name;
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', this.onDecorTool);
+      this.decorTools.push(button);
+      this.decorToolsContainer.append(button);
     }
   }
 
@@ -294,15 +415,12 @@ export class Hud {
         empty.textContent = '这口缸还没有鱼，点击上方缸体管理加入。';
         this.growthList.append(empty);
       }
-      const speciesCounts = new Map<FishSpeciesId, number>();
       for (const fish of snapshot.fish) {
-        const count = (speciesCounts.get(fish.speciesId) ?? 0) + 1;
-        speciesCounts.set(fish.speciesId, count);
         const root = document.createElement('div');
         root.className = 'growth-row';
         const label = document.createElement('div');
         const name = document.createElement('span');
-        name.textContent = FISH_SPECIES[fish.speciesId].name;
+        name.textContent = fish.name;
         const stage = document.createElement('span');
         stage.className = 'growth-stage';
         label.append(name, stage);
@@ -317,15 +435,11 @@ export class Hud {
         this.growthRows.set(fish.id, { root, name, stage, value, fill });
       }
     }
-    const speciesCounts = new Map<FishSpeciesId, number>();
     for (const fish of snapshot.fish) {
       const row = this.growthRows.get(fish.id);
       if (!row) continue;
-      const count = (speciesCounts.get(fish.speciesId) ?? 0) + 1;
-      speciesCounts.set(fish.speciesId, count);
       const progress = growthProgressFor(fish);
-      row.name.textContent = count > 1 ? `${FISH_SPECIES[fish.speciesId].name} ${count}` : FISH_SPECIES[fish.speciesId].name;
-      row.stage.textContent = growthStageFor(fish) === 'adult' ? '成鱼' : '幼鱼';
+      row.stage.textContent = GROWTH_STAGE_LABELS[growthStageFor(fish)];
       row.value.textContent = `${Math.round(progress * 100)}%`;
       row.fill.style.transform = `scaleX(${progress})`;
     }
@@ -361,14 +475,11 @@ export class Hud {
         empty.textContent = '空缸很适合从头布置。从上方选择第一种鱼吧。';
         this.currentFish.append(empty);
       }
-      const speciesCounts = new Map<FishSpeciesId, number>();
       for (const fish of snapshot.fish) {
-        const count = (speciesCounts.get(fish.speciesId) ?? 0) + 1;
-        speciesCounts.set(fish.speciesId, count);
         const root = document.createElement('div');
         root.className = 'managed-fish-row';
         const label = document.createElement('span');
-        label.textContent = count > 1 ? `${FISH_SPECIES[fish.speciesId].name} ${count}` : FISH_SPECIES[fish.speciesId].name;
+        label.textContent = fish.name;
         const value = document.createElement('span');
         value.className = 'managed-fish-progress';
         const track = document.createElement('span');
@@ -390,15 +501,164 @@ export class Hud {
       const row = this.managedFishRows.get(fish.id);
       if (!row) continue;
       const progress = growthProgressFor(fish);
-      row.value.textContent = growthStageFor(fish) === 'adult' ? '成鱼' : `${Math.round(progress * 100)}%`;
+      row.value.textContent = GROWTH_STAGE_LABELS[growthStageFor(fish)];
       row.fill.style.transform = `scaleX(${progress})`;
     }
   }
 
+  private syncCollection(snapshot: Readonly<GameSnapshot>): void {
+    const collection = snapshot.collection;
+    this.collectionSummary.textContent = `已发现 ${collection.discoveredSpecies.length} / ${Object.keys(FISH_SPECIES).length} 种鱼 · ${collection.records.length} 条个体记录 · ${collection.photos.length} / ${MAX_PHOTOS} 张照片`;
+    const speciesSignature = [
+      collection.discoveredSpecies.join(','),
+      collection.records.map((record) => `${record.id}:${record.highestStage}:${Math.floor(record.ageSeconds / 10)}:${Math.round(record.health / 2)}:${Math.round(record.comfort / 2)}:${record.removed}`).join(','),
+      collection.unlockedDecor.join(','),
+    ].join('|');
+    if (speciesSignature !== this.speciesCollectionSignature) {
+      this.speciesCollectionSignature = speciesSignature;
+      this.renderSpeciesCollection(snapshot);
+    }
+    const eventSignature = collection.events.map((event) => event.id).join(',');
+    if (eventSignature !== this.eventCollectionSignature) {
+      this.eventCollectionSignature = eventSignature;
+      this.renderEventCollection(snapshot);
+    }
+    const photoSignature = collection.photos.map((photo) => photo.id).join(',');
+    if (photoSignature !== this.photoCollectionSignature) {
+      this.photoCollectionSignature = photoSignature;
+      this.renderPhotoCollection(snapshot);
+    }
+  }
+
+  private renderSpeciesCollection(snapshot: Readonly<GameSnapshot>): void {
+    const collection = snapshot.collection;
+    this.speciesGrid.replaceChildren();
+    for (const species of Object.values(FISH_SPECIES)) {
+      const discovered = collection.discoveredSpecies.includes(species.id);
+      const records = collection.records.filter((record) => record.speciesId === species.id);
+      const card = element('article', `species-card${discovered ? '' : ' undiscovered'}`);
+      card.dataset.speciesId = species.id;
+      const swatch = element('span', 'fish-swatch');
+      swatch.style.background = `linear-gradient(135deg, ${species.bodyColor}, ${species.accentColor})`;
+      swatch.setAttribute('aria-hidden', 'true');
+      const heading = element('div', 'species-heading');
+      heading.append(element('strong', '', species.name), element('span', 'species-badge', discovered ? '已发现' : '未发现'));
+      const description = element('p', 'species-description', discovered ? species.description : '在任意缸中加入这种鱼，即可开始记录它的成长。');
+      const detail = element('small', 'species-detail', `${FISH_BEHAVIOR_LABELS[species.behavior]} · 约 ${Math.round(species.growthSeconds / 60)} 分钟成年`);
+      const recordList = element('div', 'species-records');
+      if (records.length === 0) {
+        recordList.append(element('p', 'empty-message', '尚无个体记录'));
+      } else {
+        for (const record of records.slice(-6)) {
+          const row = element('div', 'species-record');
+          row.append(
+            element('strong', '', record.name),
+            element('span', '', GROWTH_STAGE_LABELS[record.highestStage]),
+            element('small', '', `年龄 ${this.formatDuration(record.ageSeconds)} · 健康 ${Math.round(record.health)} · 舒适 ${Math.round(record.comfort)}${record.removed ? ' · 已移出' : ''}`),
+          );
+          recordList.append(row);
+        }
+      }
+      card.append(swatch, heading, description, detail, recordList);
+      this.speciesGrid.append(card);
+    }
+  }
+
+  private renderEventCollection(snapshot: Readonly<GameSnapshot>): void {
+    this.eventList.replaceChildren();
+    const events = [...snapshot.collection.events].reverse();
+    if (events.length === 0) {
+      this.eventList.append(element('p', 'empty-message', '还没有成长事件。养大第一条鱼后，这里会记录每一次阶段变化。'));
+      return;
+    }
+    for (const event of events) {
+      const description = this.describeEvent(event);
+      const row = element('article', `event-row event-${event.type}`);
+      const copy = element('div', 'event-copy');
+      copy.append(element('strong', '', description.title), element('span', '', description.detail));
+      row.append(
+        element('span', 'event-marker', event.type === 'unlock' ? '◆' : event.type === 'growth' ? '↑' : '•'),
+        copy,
+        element('time', '', this.formatEventTime(event.createdAt)),
+      );
+      row.querySelector('time')?.setAttribute('datetime', new Date(event.createdAt).toISOString());
+      this.eventList.append(row);
+    }
+  }
+
+  private renderPhotoCollection(snapshot: Readonly<GameSnapshot>): void {
+    const focusedPhotoId = document.activeElement instanceof HTMLButtonElement
+      ? document.activeElement.dataset.removePhoto
+      : null;
+    this.photoGrid.replaceChildren();
+    const photos = [...snapshot.collection.photos].reverse();
+    if (photos.length === 0) {
+      const empty = element('div', 'collection-empty');
+      empty.append(
+        element('strong', '', '把喜欢的水景留在这里'),
+        element('p', '', '进入拍照模式暂停游动，拖动视角构图后拍摄。照片只保存在当前浏览器。'),
+      );
+      const button = element('button', 'care-button', '进入拍照模式');
+      button.type = 'button';
+      button.dataset.enterPhoto = 'true';
+      empty.append(button);
+      this.photoGrid.append(empty);
+      return;
+    }
+    for (const photo of photos) {
+      const figure = element('figure', 'photo-card');
+      const image = document.createElement('img');
+      image.src = photo.image;
+      image.alt = `${TANKS[photo.tankId].name}水景照片，${photo.fishCount} 条鱼`;
+      image.width = 960;
+      image.height = 540;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      const caption = element('figcaption', '',
+        `${photo.name} · ${TANKS[photo.tankId].name} · ${photo.fishCount} 条鱼 · 水质 ${Math.round(photo.waterQuality)}%`,
+      );
+      const remove = element('button', 'photo-remove', '移除');
+      remove.type = 'button';
+      remove.dataset.removePhoto = photo.id;
+      remove.setAttribute('aria-label', `移除${photo.name}`);
+      figure.append(image, caption, remove);
+      this.photoGrid.append(figure);
+    }
+    if (focusedPhotoId) {
+      this.photoGrid.querySelector<HTMLButtonElement>(`[data-remove-photo="${focusedPhotoId}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  }
+
+  private describeEvent(event: CollectionEvent): { title: string; detail: string } {
+    const tank = TANKS[event.tankId].name;
+    if (event.type === 'unlock' && event.decorKind) {
+      return { title: `解锁装饰 · ${DECOR_DEFINITIONS[event.decorKind].name}`, detail: `${tank} · ${DECOR_DEFINITIONS[event.decorKind].unlockHint}` };
+    }
+    const species = event.speciesId ? FISH_SPECIES[event.speciesId].name : '鱼儿';
+    if (event.type === 'growth' && event.stage) {
+      return { title: `${species} · 进入${GROWTH_STAGE_LABELS[event.stage]}阶段`, detail: tank };
+    }
+    return { title: `发现鱼种 · ${species}`, detail: tank };
+  }
+
+  private formatDuration(seconds: number): string {
+    if (seconds < 60) return `${Math.floor(seconds)} 秒`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟`;
+    return `${Math.floor(seconds / 3600)} 小时`;
+  }
+
+  private formatEventTime(timestamp: number): string {
+    return new Intl.DateTimeFormat('zh-CN', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(timestamp);
+  }
+
   private applyUiInteractivity(): void {
-    const disabled = this.uiHidden || this.captureHidden;
+    const disabled = this.uiHidden || this.captureHidden || this.photoMode;
     for (const region of this.uiRegions) region.inert = disabled;
-    this.restoreButton.inert = this.captureHidden;
+    this.restoreButton.inert = this.captureHidden || this.photoMode;
+    this.photoControls.inert = this.captureHidden;
     this.feedback.inert = disabled;
   }
 
@@ -434,6 +694,16 @@ export class Hud {
         option.textContent = `${DECOR_DEFINITIONS[decor.kind].name} ${index + 1}`;
         this.decorSelect.append(option);
       });
+    }
+    for (const button of this.decorTools) {
+      const kind = button.dataset.decorKind as DecorKind;
+      const unlocked = snapshot.collection.unlockedDecor.includes(kind);
+      button.disabled = !unlocked;
+      button.classList.toggle('locked', !unlocked);
+      button.title = unlocked ? DECOR_DEFINITIONS[kind].name : DECOR_DEFINITIONS[kind].unlockHint;
+      button.setAttribute('aria-label', unlocked
+        ? `放置${DECOR_DEFINITIONS[kind].name}`
+        : `${DECOR_DEFINITIONS[kind].name}，未解锁：${DECOR_DEFINITIONS[kind].unlockHint}`);
     }
     this.decorSelect.value = this.selectedDecorId ?? '';
   }
@@ -484,6 +754,76 @@ export class Hud {
   };
   private readonly onRemoveDecor = () => {
     if (this.selectedDecorId) this.emit({ type: 'remove-decor', id: this.selectedDecorId });
+  };
+  private readonly onToggleCollection = () => this.emit({ type: 'toggle-collection' });
+  private readonly onCloseCollection = () => this.emit({ type: 'close-collection' });
+  private readonly onCollectionDialogClose = () => {
+    if (this.collectionOpen) this.emit({ type: 'close-collection' });
+  };
+  private readonly onCollectionBackdrop = (event: MouseEvent) => {
+    if (event.target !== this.collectionDialog) return;
+    const bounds = this.collectionDialog.getBoundingClientRect();
+    if (
+      event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom
+    ) {
+      this.emit({ type: 'close-collection' });
+    }
+  };
+  private readonly onCollectionTab = (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-collection-tab]');
+    if (button?.dataset.collectionTab) {
+      this.emit({ type: 'set-collection-tab', tab: button.dataset.collectionTab as CollectionTab });
+    }
+  };
+  private readonly onCollectionKeydown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      if (this.collectionOpen) {
+        event.preventDefault();
+        this.emit({ type: 'close-collection' });
+      } else if (this.photoMode) {
+        event.preventDefault();
+        this.emit({ type: 'close-photo-mode' });
+      }
+      return;
+    }
+    const activeTab = document.activeElement instanceof HTMLElement
+      ? document.activeElement.closest<HTMLButtonElement>('[data-collection-tab]')
+      : null;
+    if (!activeTab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const current = this.collectionTabs.indexOf(activeTab);
+    const next = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? this.collectionTabs.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + this.collectionTabs.length) % this.collectionTabs.length;
+    const button = this.collectionTabs[next];
+    button?.focus();
+    if (button?.dataset.collectionTab) {
+      this.emit({ type: 'set-collection-tab', tab: button.dataset.collectionTab as CollectionTab });
+    }
+  };
+  private readonly onTogglePhotoMode = () => this.emit({ type: 'toggle-photo-mode' });
+  private readonly onClosePhotoMode = () => this.emit({ type: 'close-photo-mode' });
+  private readonly onCapturePhoto = () => {
+    if (!this.capturePhotoButton.disabled) this.emit({ type: 'capture-photo' });
+  };
+  private readonly onPhotoAction = (event: MouseEvent) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const enter = target?.closest<HTMLButtonElement>('[data-enter-photo]');
+    if (enter) {
+      this.emit({ type: 'close-collection' });
+      this.emit({ type: 'toggle-photo-mode' });
+      return;
+    }
+    const remove = target?.closest<HTMLButtonElement>('[data-remove-photo]');
+    if (remove?.dataset.removePhoto) {
+      this.emit({ type: 'remove-photo', id: remove.dataset.removePhoto });
+      requestAnimationFrame(() => {
+        this.photoGrid.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+      });
+    }
   };
   private readonly onDecorTool = (event: Event) => {
     const kind = (event.currentTarget as HTMLButtonElement).dataset.decorKind as DecorKind;

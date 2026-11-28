@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+import type { DecorKind, FishSpeciesId } from './game/config';
+import type { CollectionEvent, GrowthStage } from './game/types';
+
 interface ThreeGameDiagnostics {
   ready: boolean;
   frame: number;
@@ -12,26 +15,42 @@ interface ThreeGameDiagnostics {
     maxFish: number;
   };
   managementOpen: boolean;
+  collectionOpen: boolean;
+  photoMode: boolean;
+  capturing: boolean;
   fishCount: number;
   fish: Array<{
     id: string;
+    speciesId: FishSpeciesId;
+    name: string;
     position: { x: number; y: number; z: number };
     growth: number;
-    stage: 'juvenile' | 'adult';
+    stage: GrowthStage;
     comfort: number;
     hunger: number;
+    health: number;
+    ageSeconds: number;
   }>;
   foodCount: number;
   decor: Array<{
     id: string;
-    kind: 'rock' | 'driftwood' | 'plant';
+    kind: DecorKind;
     x: number;
     z: number;
     rotation: number;
   }>;
+  renderedDecorIds: string[];
+  collection: {
+    discoveredSpecies: FishSpeciesId[];
+    recordCount: number;
+    eventCount: number;
+    latestEvent: CollectionEvent | null;
+    unlockedDecor: DecorKind[];
+    photoCount: number;
+  };
   placement: {
     open: boolean;
-    tool: 'rock' | 'driftwood' | 'plant' | null;
+    tool: DecorKind | null;
     selectedId: string | null;
   };
   waterQuality: number;
@@ -68,13 +87,16 @@ interface ThreeGameTestHooks {
   setWaterQuality(quality: number): void | Promise<void>;
   selectTank(tankId: 'nano-20' | 'standard-30' | 'gallery-60'): void | Promise<void>;
   saveNow(): void | Promise<void>;
+  capturePhoto(): Promise<boolean>;
   projectDecorPoint(x: number, z: number): { x: number; y: number } | Promise<{ x: number; y: number }>;
   setPausedForScreenshot(paused: boolean): void | Promise<void>;
   setReducedMotion(enabled: boolean): void | Promise<void>;
   hideDebugUi(hidden: boolean): void | Promise<void>;
 }
 
-interface Window {
-  __THREE_GAME_DIAGNOSTICS__?: ThreeGameDiagnostics;
-  __THREE_GAME_TEST_HOOKS__?: ThreeGameTestHooks;
+declare global {
+  interface Window {
+    __THREE_GAME_DIAGNOSTICS__?: ThreeGameDiagnostics;
+    __THREE_GAME_TEST_HOOKS__?: ThreeGameTestHooks;
+  }
 }

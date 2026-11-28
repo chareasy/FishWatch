@@ -8,6 +8,14 @@ type CanvasSample = {
   colorBuckets?: number;
 };
 
+type StartupTrace = {
+  loaderVisibleInitially: boolean;
+  readyBeforeFirstFrame: boolean;
+  frameWhenReady: number | null;
+  loaderHiddenWhenReady: boolean | null;
+  progressValues: number[];
+};
+
 async function sampleCanvas(page: import('@playwright/test').Page): Promise<CanvasSample> {
   const canvas = page.locator('#game-canvas');
   const box = await canvas.boundingBox();
@@ -193,6 +201,99 @@ test('renders and controls the aquarium skeleton', async ({ page }, testInfo) =>
   expect(pageErrors).toEqual([]);
 });
 
+test('loading screen is styled before the game module executes', async ({ page }) => {
+  await page.route('**/src/main.ts*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+
+  await page.goto('/', { waitUntil: 'commit' });
+  await expect(page.locator('#loading-state')).toBeVisible();
+  await page.waitForFunction(() => {
+    const loader = document.querySelector<HTMLElement>('#loading-state');
+    return loader ? getComputedStyle(loader).position === 'absolute' : false;
+  });
+
+  const initialStyles = await page.evaluate(() => {
+    const loader = document.querySelector<HTMLElement>('#loading-state')!;
+    const mark = document.querySelector<HTMLElement>('.loading-mark')!;
+    return {
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      loaderBackground: getComputedStyle(loader).backgroundColor,
+      loaderDisplay: getComputedStyle(loader).display,
+      markColor: getComputedStyle(mark).color,
+      stylesheetLinks: [...document.querySelectorAll<HTMLLinkElement>('head link[rel="stylesheet"]')]
+        .map((link) => link.getAttribute('href')),
+    };
+  });
+
+  expect(initialStyles).toMatchObject({
+    bodyBackground: 'rgb(16, 26, 25)',
+    loaderBackground: 'rgb(16, 26, 25)',
+    loaderDisplay: 'grid',
+    markColor: 'rgb(169, 200, 161)',
+  });
+  expect(initialStyles.stylesheetLinks).toContain('/src/styles.css');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+});
+
+test('loading progress advances before the cover disappears', async ({ page }) => {
+  await page.addInitScript(() => {
+    const trace: StartupTrace = {
+      loaderVisibleInitially: false,
+      readyBeforeFirstFrame: false,
+      frameWhenReady: null,
+      loaderHiddenWhenReady: null,
+      progressValues: [],
+    };
+    (window as Window & { __FISHWATCH_STARTUP__?: StartupTrace }).__FISHWATCH_STARTUP__ = trace;
+    document.addEventListener('DOMContentLoaded', () => {
+      const app = document.querySelector<HTMLElement>('#app');
+      const loader = document.querySelector<HTMLElement>('#loading-state');
+      trace.loaderVisibleInitially = Boolean(loader && !loader.hidden);
+      trace.readyBeforeFirstFrame = app?.dataset.ready === 'true';
+      if (!app || !loader) return;
+      const recordProgress = () => {
+        const value = Number(loader.querySelector('#loading-progress')?.getAttribute('aria-valuenow'));
+        if (Number.isFinite(value) && trace.progressValues.at(-1) !== value) trace.progressValues.push(value);
+      };
+      recordProgress();
+      const observer = new MutationObserver(() => {
+        recordProgress();
+        if (app.dataset.ready !== 'true') return;
+        trace.frameWhenReady = window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0;
+        trace.loaderHiddenWhenReady = loader.hidden === true;
+        observer.disconnect();
+      });
+      observer.observe(app, { attributes: true, attributeFilter: ['data-ready'] });
+      observer.observe(loader, { attributes: true, subtree: true, attributeFilter: ['aria-valuenow'] });
+    }, { once: true });
+  });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const progress = page.locator('#loading-progress');
+  await expect(progress).toHaveAttribute('role', 'progressbar');
+  await expect(progress).toHaveAttribute('aria-label', '水景加载进度');
+  await expect(progress).toHaveAttribute('aria-valuemin', '0');
+  await expect(progress).toHaveAttribute('aria-valuemax', '100');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('#loading-state')).toBeHidden();
+  await expect(progress).toHaveAttribute('aria-valuenow', '100');
+  const trace = await page.evaluate(() =>
+    (window as Window & { __FISHWATCH_STARTUP__?: StartupTrace }).__FISHWATCH_STARTUP__,
+  );
+  expect(trace).toMatchObject({
+    loaderVisibleInitially: true,
+    readyBeforeFirstFrame: false,
+    loaderHiddenWhenReady: true,
+  });
+  expect(trace?.frameWhenReady).toBeGreaterThanOrEqual(2);
+  expect(trace?.progressValues.length).toBeGreaterThan(2);
+  expect(trace?.progressValues[0]).toBeLessThan(100);
+  expect(trace?.progressValues).toEqual([...(trace?.progressValues ?? [])].sort((a, b) => a - b));
+  expect(trace?.progressValues.at(-1)).toBe(100);
+});
+
 test('small portrait and landscape controls stay reachable without clipped text', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/');
@@ -232,7 +333,7 @@ test('management dialog stays readable and touch-sized across viewports', async 
     await page.locator('#manage-tank').click();
     await page.locator('[data-tank-id="nano-20"]').click();
     for (const speciesId of ['guppy', 'zebra-danio', 'neon-tetra']) {
-      await page.locator(`[data-species-id="${speciesId}"]`).click();
+      await page.locator(`.fish-option[data-species-id="${speciesId}"]`).click();
     }
 
     const dialog = page.locator('#management-dialog');
@@ -250,7 +351,7 @@ test('management dialog stays readable and touch-sized across viewports', async 
     }));
     expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
 
-    for (const button of await dialog.locator('button').all()) {
+    for (const button of await dialog.locator('button:visible').all()) {
       const buttonBounds = await button.boundingBox();
       expect(buttonBounds).not.toBeNull();
       if (buttonBounds) {
@@ -269,7 +370,7 @@ test('management dialog stays readable and touch-sized across viewports', async 
       const name = card.locator('strong');
       const detail = card.locator('small');
       const action = card.locator('.fish-option-action');
-      const narrowLayout = await card.evaluate((element) =>
+      const narrowLayout = await card.evaluate(() =>
         window.matchMedia('(max-width: 760px), (pointer: coarse)').matches,
       );
       await expect(name).toBeVisible();
@@ -299,6 +400,159 @@ test('management dialog stays readable and touch-sized across viewports', async 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(page.locator('#manage-tank')).toBeFocused();
+  }
+});
+
+test('six-species collection exposes records, events and decor unlocks', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('adult-milestones'));
+  await page.locator('#open-collection').click();
+  const dialog = page.locator('#collection-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#close-collection')).toBeFocused();
+  await expect(page.locator('#collection-summary')).toContainText('已发现 6 / 6 种鱼');
+  await expect(dialog.locator('.species-card')).toHaveCount(6);
+  await expect(dialog.locator('.species-card.undiscovered')).toHaveCount(0);
+  await expect(dialog.locator('.species-record')).toHaveCount(9);
+
+  await page.locator('#species-tab').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#events-tab')).toBeFocused();
+  await expect(page.locator('#events-tab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#event-list')).toContainText('沉木');
+  await expect(page.locator('#event-list')).toContainText('石洞');
+  await expect(page.locator('#event-list')).toContainText('水榕');
+  await expect(page.locator('#event-list')).toContainText('成鱼');
+
+  const screenshot = await page.screenshot({ fullPage: true });
+  await testInfo.attach(`${testInfo.project.name}-collection-events`, { body: screenshot, contentType: 'image/png' });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#open-collection')).toBeFocused();
+
+  await page.locator('#decor-toggle').click();
+  for (const kind of ['rock', 'driftwood', 'plant', 'stone-cave', 'anubias']) {
+    await expect(page.locator(`[data-decor-kind="${kind}"]`)).toBeEnabled();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('photo mode captures, persists and removes an aquarium photo', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('aquarium-ready'));
+  await page.locator('#photo-mode').click();
+  await expect(page.locator('#photo-controls')).toBeVisible();
+  await expect(page.locator('#capture-photo')).toBeFocused();
+  const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.elapsed ?? 0);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.elapsed)).toBe(before);
+
+  await page.locator('#capture-photo').click();
+  const dialog = page.locator('#collection-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#photos-tab')).toHaveAttribute('aria-selected', 'true');
+  const photo = dialog.locator('.photo-card img');
+  await expect(photo).toBeVisible();
+  await expect.poll(async () => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  const removePhoto = dialog.locator('[data-remove-photo]').first();
+  await removePhoto.focus();
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.advance(10));
+  await expect(removePhoto).toBeFocused();
+  const image = await photo.getAttribute('src');
+  expect(image?.startsWith('data:image/jpeg;base64,')).toBe(true);
+  expect(image?.length).toBeLessThanOrEqual(260_000);
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.collection.photoCount)).toBe(1);
+
+  const screenshot = await page.screenshot({ fullPage: true });
+  await testInfo.attach(`${testInfo.project.name}-photo-collection`, { body: screenshot, contentType: 'image/png' });
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await page.locator('#open-collection').click();
+  await page.locator('#photos-tab').click();
+  await expect(dialog.locator('.photo-card img')).toBeVisible();
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.collection.photoCount)).toBe(1);
+  await dialog.locator('[data-remove-photo]').click();
+  await expect(dialog.locator('.collection-empty')).toContainText('把喜欢的水景留在这里');
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.collection.photoCount)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('cancelled photo capture does not save or open collection after a tank switch', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('aquarium-ready'));
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    const callbacks: Array<() => void> = [];
+    Object.assign(window, { __pendingPhotoCaptures: callbacks });
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      callbacks.push(() => original.call(this, callback, type, quality));
+    };
+  });
+  await page.locator('#photo-mode').click();
+  await page.locator('#capture-photo').click();
+  await expect.poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.capturing)).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('gallery-60'));
+  await page.evaluate(() => {
+    const target = window as unknown as { __pendingPhotoCaptures: Array<() => void> };
+    target.__pendingPhotoCaptures[0]?.();
+  });
+
+  await expect.poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.capturing)).toBe(false);
+  const diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.collection.photoCount).toBe(0);
+  expect(diagnostics?.collectionOpen).toBe(false);
+  expect(diagnostics?.photoMode).toBe(false);
+  expect(diagnostics?.tank.id).toBe('gallery-60');
+});
+
+test('collection dialog stays within compact portrait and landscape viewports', async ({ page }, testInfo) => {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('six-species'));
+    await page.locator('#open-collection').click();
+    const dialog = page.locator('#collection-dialog');
+    const bounds = await dialog.boundingBox();
+    expect(bounds).not.toBeNull();
+    if (bounds) {
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
+    }
+    const fit = await dialog.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
+    expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
+    for (const button of await dialog.locator('button:visible').all()) {
+      const box = await button.boundingBox();
+      expect(box).not.toBeNull();
+      if (box) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await page.locator('#photos-tab').click();
+    await expect(dialog.locator('.collection-empty')).toBeVisible();
+    if (viewport.height < 500) {
+      const screenshot = await page.screenshot({ fullPage: true });
+      await testInfo.attach(`${testInfo.project.name}-collection-${viewport.width}x${viewport.height}`, {
+        body: screenshot, contentType: 'image/png',
+      });
+    }
+    await page.locator('[data-enter-photo]').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#photo-controls')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#photo-controls')).toBeHidden();
+    await expect(page.locator('#photo-mode')).toBeFocused();
   }
 });
 
