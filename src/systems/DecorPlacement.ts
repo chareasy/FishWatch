@@ -21,7 +21,7 @@ export class DecorPlacement {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly camera: THREE.Camera,
-    private readonly tank: TankDefinition,
+    private tank: TankDefinition,
     private readonly field: DecorField,
     private readonly onIntent: (intent: GameIntent) => void,
     private readonly placementIssue: (
@@ -37,6 +37,13 @@ export class DecorPlacement {
     canvas.addEventListener('pointerup', this.onPointerUp, true);
     canvas.addEventListener('pointercancel', this.onPointerCancel, true);
     window.addEventListener('keydown', this.onKeyDown);
+  }
+
+  setTank(tank: TankDefinition): void {
+    this.tank = tank;
+    this.cancelDrag();
+    this.field.hideGhost();
+    this.keyboardPoint.set(0, 0.75);
   }
 
   setEditing(enabled: boolean): void {

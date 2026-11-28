@@ -9,7 +9,9 @@ interface ThreeGameDiagnostics {
   tank: {
     id: string;
     capacityLiters: number;
+    maxFish: number;
   };
+  managementOpen: boolean;
   fishCount: number;
   fish: Array<{
     id: string;
@@ -64,6 +66,7 @@ interface ThreeGameTestHooks {
   setState(name: string): { state: string } | Promise<{ state: string }>;
   advance(seconds: number): void | Promise<void>;
   setWaterQuality(quality: number): void | Promise<void>;
+  selectTank(tankId: 'nano-20' | 'standard-30' | 'gallery-60'): void | Promise<void>;
   saveNow(): void | Promise<void>;
   projectDecorPoint(x: number, z: number): { x: number; y: number } | Promise<{ x: number; y: number }>;
   setPausedForScreenshot(paused: boolean): void | Promise<void>;

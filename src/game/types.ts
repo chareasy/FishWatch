@@ -43,10 +43,7 @@ export interface GameSnapshot {
   offlineSeconds: number;
 }
 
-export interface SaveData {
-  version: 1;
-  savedAt: number;
-  activeTankId: TankId;
+export interface TankSaveData {
   fish: FishState[];
   food: FoodPelletState[];
   decor: DecorPlacementState[];
@@ -57,12 +54,24 @@ export interface SaveData {
   waterChangeCooldown: number;
 }
 
+export interface SaveData {
+  version: 2;
+  savedAt: number;
+  activeTankId: TankId;
+  tanks: Record<TankId, TankSaveData>;
+}
+
 export interface ActionResult {
   ok: boolean;
   reason?: 'cooldown' | 'capacity' | 'bounds' | 'occupied' | 'not-found';
 }
 
 export type GameIntent =
+  | { type: 'toggle-management' }
+  | { type: 'close-management' }
+  | { type: 'select-tank'; tankId: TankId }
+  | { type: 'add-fish'; speciesId: FishSpeciesId }
+  | { type: 'remove-fish'; id: string }
   | { type: 'reset-camera' }
   | { type: 'toggle-pause' }
   | { type: 'toggle-ui' }

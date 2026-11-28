@@ -30,7 +30,7 @@ export class Game {
   private readonly saveSystem = new SaveSystem();
   private readonly assets: AquariumAssets;
   private readonly environmentTarget: THREE.WebGLRenderTarget;
-  private readonly world: AquariumWorld;
+  private world: AquariumWorld;
   private readonly decorField: DecorField;
   private readonly foodPellets = new FoodPellets();
   private readonly fish: Fish[] = [];
@@ -53,13 +53,14 @@ export class Game {
   private decorOpen = false;
   private selectedDecorId: string | null = null;
   private activeDecorTool: DecorKind | null = null;
+  private managementOpen = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.transmissionResolutionScale = 0.5;
     this.scene.background = new THREE.Color('#101a19');
-    this.scene.fog = new THREE.Fog('#101a19', 18, 38);
+    this.scene.fog = new THREE.Fog('#101a19', 24, 46);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.environmentTarget = pmrem.fromScene(room, 0.04);
@@ -81,11 +82,7 @@ export class Game {
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
 
-    for (const fishState of this.state.getSnapshot().fish) {
-      const entity = new Fish(FISH_SPECIES[fishState.speciesId], this.state.activeTank, this.rng, this.assets);
-      this.fish.push(entity);
-      this.scene.add(entity.group);
-    }
+    this.syncFish();
 
     this.applyReducedMotion(this.reducedMotionQuery.matches);
     this.reducedMotionQuery.addEventListener('change', this.onReducedMotionChange);
@@ -219,7 +216,37 @@ export class Game {
   }
 
   private handleIntent(intent: GameIntent): void {
-    if (intent.type === 'reset-camera') {
+    if (intent.type === 'toggle-management') {
+      this.setManagementOpen(!this.managementOpen);
+    } else if (intent.type === 'close-management') {
+      this.setManagementOpen(false);
+    } else if (intent.type === 'select-tank') {
+      if (this.state.selectTank(intent.tankId)) {
+        this.setDecorOpen(false);
+        this.rebuildTankWorld();
+        this.syncFish();
+        this.foodPellets.sync(this.state.getSnapshot().food);
+        this.cameraRig.setTank(this.state.activeTank);
+        this.placement.setTank(this.state.activeTank);
+        this.save();
+        this.hud.showFeedback(`已切换到${this.state.activeTank.name}，各缸进度独立保存。`);
+      }
+    } else if (intent.type === 'add-fish') {
+      const result = this.state.addFish(intent.speciesId);
+      if (result.ok) {
+        this.syncFish();
+        this.save();
+        this.hud.showFeedback(`已加入一条${FISH_SPECIES[intent.speciesId].name}。`);
+      } else {
+        this.hud.showFeedback('当前缸体空间不足，请换更大的缸。');
+      }
+    } else if (intent.type === 'remove-fish') {
+      if (this.state.removeFish(intent.id).ok) {
+        this.syncFish();
+        this.save();
+        this.hud.showFeedback('鱼儿已移出，造景与水质保持不变。');
+      }
+    } else if (intent.type === 'reset-camera') {
       this.cameraRig.reset();
     } else if (intent.type === 'toggle-pause') {
       this.state.togglePaused();
@@ -282,8 +309,16 @@ export class Game {
     } else if (intent.type === 'close-decor') {
       this.setDecorOpen(false);
     } else if (intent.type === 'reset-game') {
+      const previousTankId = this.state.getSnapshot().activeTankId;
       this.state.reset();
+      if (previousTankId !== this.state.getSnapshot().activeTankId) {
+        this.rebuildTankWorld();
+        this.cameraRig.setTank(this.state.activeTank);
+        this.placement.setTank(this.state.activeTank);
+      }
+      this.setManagementOpen(false);
       this.resetVisuals();
+      this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
       this.setDecorOpen(false);
       this.saveSystem.clear();
       this.save();
@@ -291,6 +326,39 @@ export class Game {
     }
     this.hud.update(this.state.getSnapshot());
     this.publishDiagnostics();
+  }
+
+  private setManagementOpen(open: boolean): void {
+    this.managementOpen = open;
+    if (open) this.setDecorOpen(false);
+    this.hud.setManagementOpen(open);
+  }
+
+  private rebuildTankWorld(): void {
+    this.scene.remove(this.world.group);
+    this.world.dispose();
+    this.world = new AquariumWorld(this.state.activeTank, this.assets);
+    this.world.setReducedMotion(this.reducedMotion);
+    this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
+    this.scene.add(this.world.group);
+  }
+
+  private syncFish(): void {
+    for (const entity of this.fish) {
+      this.scene.remove(entity.group);
+      entity.dispose();
+    }
+    this.fish.length = 0;
+    for (const fishState of this.state.getSnapshot().fish) {
+      const entity = new Fish(FISH_SPECIES[fishState.speciesId], this.state.activeTank, this.rng, this.assets);
+      entity.setGrowthScale(1 + (FISH_SPECIES[fishState.speciesId].adultScale - 1) * Math.sqrt(growthProgressFor(fishState)));
+      const compactDetails = window.matchMedia('(pointer: coarse)').matches && this.state.getSnapshot().fish.length > 4;
+      entity.setDetailLevel(!compactDetails);
+      if (this.reducedMotion) entity.stabilizeVisuals();
+      this.fish.push(entity);
+      this.scene.add(entity.group);
+    }
+    this.targetedFood.clear();
   }
 
   private setDecorOpen(open: boolean): void {
@@ -355,15 +423,36 @@ export class Game {
         this.rng = createSeededRandom(value);
       },
       setState: (name: string) => {
-        if (name !== 'aquarium-ready' && name !== 'paused') {
+        if (!['aquarium-ready', 'paused', 'nano-20-empty', 'gallery-60-full'].includes(name)) {
           throw new Error(`Unknown test state: ${name}`);
         }
         this.screenshotPaused = false;
         this.rng = createSeededRandom(this.simulationSeed);
+        const previousTankId = this.state.getSnapshot().activeTankId;
         this.state.reset();
+        if (previousTankId !== this.state.getSnapshot().activeTankId) {
+          this.rebuildTankWorld();
+          this.cameraRig.setTank(this.state.activeTank);
+          this.placement.setTank(this.state.activeTank);
+        }
+        if (name === 'nano-20-empty' || name === 'gallery-60-full') {
+          const tankId = name === 'nano-20-empty' ? 'nano-20' : 'gallery-60';
+          this.state.selectTank(tankId);
+          this.rebuildTankWorld();
+          this.cameraRig.setTank(this.state.activeTank);
+          this.placement.setTank(this.state.activeTank);
+        }
+        if (name === 'gallery-60-full') {
+          const speciesIds = ['guppy', 'zebra-danio', 'neon-tetra'] as const;
+          for (let index = 0; index < this.state.activeTank.maxFish; index += 1) {
+            this.state.addFish(speciesIds[index % speciesIds.length]);
+          }
+        }
+        this.setManagementOpen(false);
         this.state.setPaused(name === 'paused');
         this.setDecorOpen(false);
         this.resetVisuals();
+        this.world.setWaterQuality(this.state.getSnapshot().waterQuality);
         this.hud.update(this.state.getSnapshot());
         this.render();
         this.publishDiagnostics();
@@ -379,6 +468,9 @@ export class Game {
         this.hud.update(this.state.getSnapshot());
         this.render();
         this.publishDiagnostics();
+      },
+      selectTank: (tankId: 'nano-20' | 'standard-30' | 'gallery-60') => {
+        this.handleIntent({ type: 'select-tank', tankId });
       },
       setWaterQuality: (quality: number) => {
         this.state.setWaterQuality(quality);
@@ -419,7 +511,7 @@ export class Game {
   }
 
   private resetVisuals(): void {
-    for (const entity of this.fish) entity.reset(this.rng);
+    this.syncFish();
     this.foodPellets.sync(this.state.getSnapshot().food);
     this.syncDecor();
     this.cameraRig.reset();
@@ -456,7 +548,9 @@ export class Game {
       tank: {
         id: snapshot.activeTankId,
         capacityLiters: this.state.activeTank.capacityLiters,
+        maxFish: this.state.activeTank.maxFish,
       },
+      managementOpen: this.managementOpen,
       fishCount: snapshot.fish.length,
       fish: this.fish.map((entity, index) => ({
         id: snapshot.fish[index].id,

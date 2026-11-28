@@ -10,7 +10,7 @@ export class InputController {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
-    if (event.repeat) return;
+    if (event.repeat || document.querySelector('dialog[open]')) return;
     const target = event.target;
     if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
       return;

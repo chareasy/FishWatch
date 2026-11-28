@@ -1,10 +1,18 @@
 import { DECOR_DEFINITIONS, FISH_SPECIES, TANKS } from '../game/config';
-import type { DecorKind } from '../game/config';
+import type { DecorKind, FishSpeciesId, TankId } from '../game/config';
 import { growthProgressFor, growthStageFor } from '../game/GameState';
 import type { GameIntent, GameSnapshot } from '../game/types';
 
 interface GrowthRow {
+  root: HTMLElement;
+  name: HTMLSpanElement;
   stage: HTMLElement;
+  value: HTMLElement;
+  fill: HTMLElement;
+}
+
+interface ManagedFishRow {
+  root: HTMLElement;
   value: HTMLElement;
   fill: HTMLElement;
 }
@@ -26,6 +34,7 @@ export class Hud {
   private readonly waterChangeButton = this.getElement<HTMLButtonElement>('#change-water');
   private readonly saveStatus = this.getElement('#save-status');
   private readonly decorPanel = this.getElement('#decor-panel');
+  private readonly decorTitle = this.getElement('#decor-title');
   private readonly decorToggle = this.getElement<HTMLButtonElement>('#decor-toggle');
   private readonly decorInstruction = this.getElement('#decor-instruction');
   private readonly decorSelect = this.getElement<HTMLSelectElement>('#decor-select');
@@ -35,7 +44,19 @@ export class Hud {
   private readonly removeButton = this.getElement<HTMLButtonElement>('#remove-decor');
   private readonly decorTools = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-decor-kind]'));
   private readonly feedback = this.getElement('#feedback-toast');
-  private readonly growthRows: GrowthRow[];
+  private readonly manageButton = this.getElement<HTMLButtonElement>('#manage-tank');
+  private readonly managementDialog = this.getElement<HTMLDialogElement>('#management-dialog');
+  private readonly closeManagementButton = this.getElement<HTMLButtonElement>('#close-management');
+  private readonly tankOptions = this.getElement('#tank-options');
+  private readonly fishOptions = this.getElement('#fish-options');
+  private readonly currentFish = this.getElement('#current-fish');
+  private readonly tankCapacity = this.getElement('#tank-capacity');
+  private readonly managementFeedback = this.getElement('#management-feedback');
+  private readonly growthList = this.getElement('#fish-growth-list');
+  private readonly growthRows = new Map<string, GrowthRow>();
+  private readonly managedFishRows = new Map<string, ManagedFishRow>();
+  private readonly tankButtons = new Map<TankId, HTMLButtonElement>();
+  private readonly fishButtons = new Map<FishSpeciesId, HTMLButtonElement>();
   private readonly uiRegions = [
     this.getElement('#game-header'),
     this.getElement('#status-panel'),
@@ -45,11 +66,14 @@ export class Hud {
   private uiHidden = false;
   private captureHidden = false;
   private decorOpen = false;
+  private managementOpen = false;
   private selectedDecorId: string | null = null;
   private activeTool: DecorKind | null = null;
   private focusBeforeHidden: HTMLElement | null = null;
   private feedbackTimer = 0;
   private decorSignature = '';
+  private growthSignature = '';
+  private managedFishSignature = '';
 
   constructor(private readonly onIntent: (intent: GameIntent) => void) {
     this.getElement('#reset-camera').addEventListener('click', this.onResetCamera);
@@ -65,29 +89,16 @@ export class Hud {
     this.decorSelect.addEventListener('change', this.onDecorSelect);
     this.rotateButton.addEventListener('click', this.onRotateDecor);
     this.removeButton.addEventListener('click', this.onRemoveDecor);
+    this.manageButton.addEventListener('click', this.onToggleManagement);
+    this.closeManagementButton.addEventListener('click', this.onCloseManagement);
+    this.managementDialog.addEventListener('close', this.onManagementDialogClose);
+    this.managementDialog.addEventListener('click', this.onManagementBackdrop);
+    this.tankOptions.addEventListener('click', this.onTankOption);
+    this.fishOptions.addEventListener('click', this.onFishOption);
+    this.currentFish.addEventListener('click', this.onRemoveFish);
     for (const button of this.decorTools) button.addEventListener('click', this.onDecorTool);
-
-    const growthList = this.getElement('#fish-growth-list');
-    growthList.replaceChildren();
-    this.growthRows = ['guppy', 'zebra-danio', 'neon-tetra'].map((speciesId) => {
-      const row = document.createElement('div');
-      row.className = 'growth-row';
-      const label = document.createElement('div');
-      const name = document.createElement('span');
-      name.textContent = FISH_SPECIES[speciesId as keyof typeof FISH_SPECIES].name;
-      const stage = document.createElement('span');
-      stage.className = 'growth-stage';
-      const value = document.createElement('span');
-      value.className = 'growth-value';
-      label.append(name, stage);
-      const track = document.createElement('div');
-      track.className = 'growth-track';
-      const fill = document.createElement('span');
-      track.append(fill);
-      row.append(label, value, track);
-      growthList.append(row);
-      return { stage, value, fill };
-    });
+    this.createTankOptions();
+    this.createFishOptions();
   }
 
   setReady(): void {
@@ -96,7 +107,9 @@ export class Hud {
 
   update(snapshot: Readonly<GameSnapshot>): void {
     const quality = Math.round(snapshot.waterQuality);
-    this.tankName.textContent = TANKS[snapshot.activeTankId].name;
+    const tank = TANKS[snapshot.activeTankId];
+    this.tankName.textContent = tank.name;
+    this.decorTitle.textContent = `布置 ${tank.capacityLiters}L 水景`;
     this.waterValue.textContent = `${quality}%`;
     this.qualityFill.style.transform = `scaleX(${snapshot.waterQuality / 100})`;
     this.fishCount.textContent = String(snapshot.fish.length);
@@ -111,15 +124,8 @@ export class Hud {
     this.pauseButton.setAttribute('aria-pressed', String(snapshot.paused));
     this.app.dataset.waterQuality = quality < 55 ? 'poor' : quality < 75 ? 'fair' : 'good';
 
-    this.growthRows.forEach((row, index) => {
-      const fish = snapshot.fish[index];
-      if (!fish) return;
-      const progress = growthProgressFor(fish);
-      row.stage.textContent = growthStageFor(fish) === 'adult' ? '成鱼' : '幼鱼';
-      row.value.textContent = `${Math.round(progress * 100)}%`;
-      row.fill.style.transform = `scaleX(${progress})`;
-    });
-
+    this.syncGrowthRows(snapshot);
+    this.syncManagement(snapshot);
     this.syncDecorOptions(snapshot);
     this.updateCooldown(this.feedButton, this.feedLabel, '投喂', snapshot.feedCooldown);
     this.updateCooldown(this.filterButton, this.filterButton, '维护过滤', snapshot.filterCooldown);
@@ -155,7 +161,21 @@ export class Hud {
     if (!open && wasOpen) this.decorToggle.focus({ preventScroll: true });
   }
 
+  setManagementOpen(open: boolean): void {
+    if (open === this.managementOpen) return;
+    this.managementOpen = open;
+    this.manageButton.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.managementFeedback.textContent = '';
+      this.managementDialog.showModal();
+      this.closeManagementButton.focus({ preventScroll: true });
+    } else if (this.managementDialog.open) {
+      this.managementDialog.close();
+    }
+  }
+
   showFeedback(message: string): void {
+    this.managementFeedback.textContent = message;
     window.clearTimeout(this.feedbackTimer);
     this.feedback.textContent = message;
     this.feedback.hidden = false;
@@ -172,6 +192,7 @@ export class Hud {
     }
     this.uiHidden = hidden;
     if (hidden && this.decorOpen) this.emit({ type: 'close-decor' });
+    if (hidden && this.managementOpen) this.emit({ type: 'close-management' });
     this.app.classList.toggle('ui-hidden', hidden);
     this.restoreButton.hidden = !hidden;
     this.cleanViewButton.setAttribute('aria-pressed', String(hidden));
@@ -186,6 +207,7 @@ export class Hud {
 
   setCaptureHidden(hidden: boolean): void {
     this.captureHidden = hidden;
+    if (hidden && this.managementOpen) this.emit({ type: 'close-management' });
     this.app.classList.toggle('capture-hidden', hidden);
     this.applyUiInteractivity();
     if (hidden && document.activeElement instanceof HTMLElement && this.app.contains(document.activeElement)) {
@@ -208,7 +230,169 @@ export class Hud {
     this.decorSelect.removeEventListener('change', this.onDecorSelect);
     this.rotateButton.removeEventListener('click', this.onRotateDecor);
     this.removeButton.removeEventListener('click', this.onRemoveDecor);
+    this.manageButton.removeEventListener('click', this.onToggleManagement);
+    this.closeManagementButton.removeEventListener('click', this.onCloseManagement);
+    this.managementDialog.removeEventListener('close', this.onManagementDialogClose);
+    this.managementDialog.removeEventListener('click', this.onManagementBackdrop);
+    this.tankOptions.removeEventListener('click', this.onTankOption);
+    this.fishOptions.removeEventListener('click', this.onFishOption);
+    this.currentFish.removeEventListener('click', this.onRemoveFish);
     for (const button of this.decorTools) button.removeEventListener('click', this.onDecorTool);
+  }
+
+  private createTankOptions(): void {
+    for (const tank of Object.values(TANKS)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tank-option';
+      button.dataset.tankId = tank.id;
+      button.setAttribute('aria-pressed', 'false');
+      const capacity = document.createElement('strong');
+      capacity.textContent = `${tank.capacityLiters}L`;
+      const name = document.createElement('span');
+      name.textContent = tank.name.replace(`${tank.capacityLiters}L `, '');
+      const detail = document.createElement('small');
+      detail.textContent = `最多 ${tank.maxFish} 条鱼`;
+      button.append(capacity, name, detail);
+      this.tankOptions.append(button);
+      this.tankButtons.set(tank.id, button);
+    }
+  }
+
+  private createFishOptions(): void {
+    for (const species of Object.values(FISH_SPECIES)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'fish-option';
+      button.dataset.speciesId = species.id;
+      const swatch = document.createElement('span');
+      swatch.className = 'fish-swatch';
+      swatch.style.background = `linear-gradient(135deg, ${species.bodyColor}, ${species.accentColor})`;
+      swatch.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('strong');
+      name.textContent = species.name;
+      const detail = document.createElement('small');
+      detail.textContent = `约 ${Math.round(species.growthSeconds / 60)} 分钟成年`;
+      const action = document.createElement('span');
+      action.className = 'fish-option-action';
+      action.textContent = '加入一条';
+      button.append(swatch, name, detail, action);
+      this.fishOptions.append(button);
+      this.fishButtons.set(species.id, button);
+    }
+  }
+
+  private syncGrowthRows(snapshot: Readonly<GameSnapshot>): void {
+    const signature = snapshot.fish.map((fish) => `${fish.id}:${fish.speciesId}`).join('|');
+    if (signature !== this.growthSignature) {
+      this.growthSignature = signature;
+      this.growthRows.clear();
+      this.growthList.replaceChildren();
+      if (snapshot.fish.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-message';
+        empty.textContent = '这口缸还没有鱼，点击上方缸体管理加入。';
+        this.growthList.append(empty);
+      }
+      const speciesCounts = new Map<FishSpeciesId, number>();
+      for (const fish of snapshot.fish) {
+        const count = (speciesCounts.get(fish.speciesId) ?? 0) + 1;
+        speciesCounts.set(fish.speciesId, count);
+        const root = document.createElement('div');
+        root.className = 'growth-row';
+        const label = document.createElement('div');
+        const name = document.createElement('span');
+        name.textContent = FISH_SPECIES[fish.speciesId].name;
+        const stage = document.createElement('span');
+        stage.className = 'growth-stage';
+        label.append(name, stage);
+        const value = document.createElement('span');
+        value.className = 'growth-value';
+        const track = document.createElement('div');
+        track.className = 'growth-track';
+        const fill = document.createElement('span');
+        track.append(fill);
+        root.append(label, value, track);
+        this.growthList.append(root);
+        this.growthRows.set(fish.id, { root, name, stage, value, fill });
+      }
+    }
+    const speciesCounts = new Map<FishSpeciesId, number>();
+    for (const fish of snapshot.fish) {
+      const row = this.growthRows.get(fish.id);
+      if (!row) continue;
+      const count = (speciesCounts.get(fish.speciesId) ?? 0) + 1;
+      speciesCounts.set(fish.speciesId, count);
+      const progress = growthProgressFor(fish);
+      row.name.textContent = count > 1 ? `${FISH_SPECIES[fish.speciesId].name} ${count}` : FISH_SPECIES[fish.speciesId].name;
+      row.stage.textContent = growthStageFor(fish) === 'adult' ? '成鱼' : '幼鱼';
+      row.value.textContent = `${Math.round(progress * 100)}%`;
+      row.fill.style.transform = `scaleX(${progress})`;
+    }
+  }
+
+  private syncManagement(snapshot: Readonly<GameSnapshot>): void {
+    const tank = TANKS[snapshot.activeTankId];
+    for (const [tankId, button] of this.tankButtons) {
+      const active = tankId === snapshot.activeTankId;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-label', `${TANKS[tankId].name}，最多 ${TANKS[tankId].maxFish} 条鱼${active ? '，当前缸体' : ''}`);
+    }
+    const full = snapshot.fish.length >= tank.maxFish;
+    this.tankCapacity.textContent = `${snapshot.fish.length} / ${tank.maxFish} 条`;
+    for (const [speciesId, button] of this.fishButtons) {
+      button.disabled = full;
+      button.setAttribute('aria-label', full
+        ? `${FISH_SPECIES[speciesId].name}，当前缸体已满`
+        : `加入一条${FISH_SPECIES[speciesId].name}`);
+      const action = button.querySelector<HTMLElement>('.fish-option-action');
+      if (action) action.textContent = full ? '缸内已满' : '加入一条';
+    }
+
+    const signature = snapshot.fish.map((fish) => `${fish.id}:${fish.speciesId}`).join('|');
+    if (signature !== this.managedFishSignature) {
+      this.managedFishSignature = signature;
+      this.managedFishRows.clear();
+      this.currentFish.replaceChildren();
+      if (snapshot.fish.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-message';
+        empty.textContent = '空缸很适合从头布置。从上方选择第一种鱼吧。';
+        this.currentFish.append(empty);
+      }
+      const speciesCounts = new Map<FishSpeciesId, number>();
+      for (const fish of snapshot.fish) {
+        const count = (speciesCounts.get(fish.speciesId) ?? 0) + 1;
+        speciesCounts.set(fish.speciesId, count);
+        const root = document.createElement('div');
+        root.className = 'managed-fish-row';
+        const label = document.createElement('span');
+        label.textContent = count > 1 ? `${FISH_SPECIES[fish.speciesId].name} ${count}` : FISH_SPECIES[fish.speciesId].name;
+        const value = document.createElement('span');
+        value.className = 'managed-fish-progress';
+        const track = document.createElement('span');
+        track.className = 'managed-fish-track';
+        const fill = document.createElement('span');
+        track.append(fill);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'remove-fish';
+        remove.dataset.fishId = fish.id;
+        remove.textContent = '移出';
+        remove.setAttribute('aria-label', `移出${label.textContent}`);
+        root.append(label, value, track, remove);
+        this.currentFish.append(root);
+        this.managedFishRows.set(fish.id, { root, value, fill });
+      }
+    }
+    for (const fish of snapshot.fish) {
+      const row = this.managedFishRows.get(fish.id);
+      if (!row) continue;
+      const progress = growthProgressFor(fish);
+      row.value.textContent = growthStageFor(fish) === 'adult' ? '成鱼' : `${Math.round(progress * 100)}%`;
+      row.fill.style.transform = `scaleX(${progress})`;
+    }
   }
 
   private applyUiInteractivity(): void {
@@ -263,6 +447,35 @@ export class Hud {
   private readonly onResetGame = () => this.emit({ type: 'reset-game' });
   private readonly onToggleDecor = () => this.emit({ type: 'toggle-decor' });
   private readonly onCloseDecor = () => this.emit({ type: 'close-decor' });
+  private readonly onToggleManagement = () => this.emit({ type: 'toggle-management' });
+  private readonly onCloseManagement = () => this.emit({ type: 'close-management' });
+  private readonly onManagementDialogClose = () => {
+    if (this.managementOpen) this.emit({ type: 'close-management' });
+  };
+  private readonly onManagementBackdrop = (event: MouseEvent) => {
+    if (event.target !== this.managementDialog) return;
+    const bounds = this.managementDialog.getBoundingClientRect();
+    if (
+      event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom
+    ) {
+      this.emit({ type: 'close-management' });
+    }
+  };
+  private readonly onTankOption = (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tank-id]');
+    if (button) this.emit({ type: 'select-tank', tankId: button.dataset.tankId as TankId });
+  };
+  private readonly onFishOption = (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-species-id]');
+    if (button && !button.disabled) {
+      this.emit({ type: 'add-fish', speciesId: button.dataset.speciesId as FishSpeciesId });
+    }
+  };
+  private readonly onRemoveFish = (event: MouseEvent) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-fish-id]');
+    if (button?.dataset.fishId) this.emit({ type: 'remove-fish', id: button.dataset.fishId });
+  };
   private readonly onDecorSelect = () => {
     this.emit({ type: 'select-decor', id: this.decorSelect.value || null });
   };

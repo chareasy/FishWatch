@@ -14,7 +14,7 @@ export class CameraRig {
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     canvas: HTMLCanvasElement,
-    private readonly tank: TankDefinition,
+    private tank: TankDefinition,
   ) {
     this.defaultTarget = new THREE.Vector3(0, tank.height * 0.46, 0);
     this.controls = new OrbitControls(camera, canvas);
@@ -28,6 +28,15 @@ export class CameraRig {
     this.controls.rotateSpeed = 0.65;
     this.controls.zoomSpeed = 0.8;
     this.updateFraming(true);
+  }
+
+  setTank(tank: TankDefinition): void {
+    this.tank = tank;
+    this.defaultTarget.set(0, tank.height * 0.46, 0);
+    this.controls.target.copy(this.defaultTarget);
+    this.controls.minDistance = tank.width * 0.85;
+    this.updateFraming(true);
+    this.reset();
   }
 
   update(): void {

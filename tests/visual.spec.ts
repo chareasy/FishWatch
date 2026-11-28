@@ -216,6 +216,92 @@ test('small portrait and landscape controls stay reachable without clipped text'
   }
 });
 
+test('management dialog stays readable and touch-sized across viewports', async ({ page }, testInfo) => {
+  const viewports = [
+    { width: 320, height: 568 },
+    { width: 390, height: 664 },
+    { width: 844, height: 390 },
+    { width: 1280, height: 720 },
+  ];
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('aquarium-ready'));
+    await page.locator('#manage-tank').click();
+    await page.locator('[data-tank-id="nano-20"]').click();
+    for (const speciesId of ['guppy', 'zebra-danio', 'neon-tetra']) {
+      await page.locator(`[data-species-id="${speciesId}"]`).click();
+    }
+
+    const dialog = page.locator('#management-dialog');
+    const bounds = await dialog.boundingBox();
+    expect(bounds).not.toBeNull();
+    if (bounds) {
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
+    }
+    const fit = await dialog.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
+
+    for (const button of await dialog.locator('button').all()) {
+      const buttonBounds = await button.boundingBox();
+      expect(buttonBounds).not.toBeNull();
+      if (buttonBounds) {
+        expect(buttonBounds.width).toBeGreaterThanOrEqual(44);
+        expect(buttonBounds.height).toBeGreaterThanOrEqual(44);
+      }
+      const buttonFit = await button.evaluate((element) => ({
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+      }));
+      expect(buttonFit.scrollWidth).toBeLessThanOrEqual(buttonFit.clientWidth + 1);
+    }
+
+    for (const speciesId of ['guppy', 'zebra-danio', 'neon-tetra']) {
+      const card = dialog.locator(`[data-species-id="${speciesId}"]`);
+      const name = card.locator('strong');
+      const detail = card.locator('small');
+      const action = card.locator('.fish-option-action');
+      const narrowLayout = await card.evaluate((element) =>
+        window.matchMedia('(max-width: 760px), (pointer: coarse)').matches,
+      );
+      await expect(name).toBeVisible();
+      await expect(detail).toBeVisible();
+      await expect(action).toHaveText('缸内已满');
+      const nameBox = await name.boundingBox();
+      const actionBox = await action.boundingBox();
+      expect(nameBox).not.toBeNull();
+      expect(actionBox).not.toBeNull();
+      if (nameBox && actionBox) {
+        if (narrowLayout) {
+          expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(actionBox.x + 1);
+        } else {
+          expect(actionBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+        }
+      }
+    }
+
+    const removeButton = dialog.locator('[data-fish-id]').last();
+    await removeButton.scrollIntoViewIfNeeded();
+    await expect(removeButton).toBeInViewport();
+    const screenshot = await page.screenshot({ fullPage: true });
+    await testInfo.attach(`management-${viewport.width}x${viewport.height}`, {
+      body: screenshot,
+      contentType: 'image/png',
+    });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#manage-tank')).toBeFocused();
+  }
+});
+
 test('respects the system reduced-motion preference', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');

@@ -144,6 +144,118 @@ test('keyboard-only decor placement, selection, movement, rotation and removal w
   expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(7);
 });
 
+test('tank and fish management preserves independent aquariums across reloads', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openFreshGame(page);
+
+  await page.locator('#manage-tank').click();
+  await expect(page.locator('#management-dialog')).toBeVisible();
+  await expect(page.locator('#close-management')).toBeFocused();
+  await page.locator('[data-tank-id="nano-20"]').click();
+  let diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.tank).toMatchObject({ id: 'nano-20', capacityLiters: 20, maxFish: 3 });
+  expect(diagnostics?.fishCount).toBe(0);
+  expect(diagnostics?.decor).toHaveLength(0);
+  await expect(page.locator('.empty-message').first()).toContainText('还没有鱼');
+
+  await page.locator('[data-species-id="neon-tetra"]').click();
+  await page.locator('[data-species-id="guppy"]').click();
+  await page.locator('[data-species-id="zebra-danio"]').click();
+  await expect(page.locator('#tank-capacity')).toHaveText('3 / 3 条');
+  await expect(page.locator('[data-species-id="guppy"]')).toBeDisabled();
+  await page.locator('[data-fish-id]').first().click();
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.fishCount).toBe(2);
+  const remainingFishIds = diagnostics?.fish.map((fish) => fish.id);
+
+  await page.locator('[data-tank-id="standard-30"]').click();
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.fishCount).toBe(3);
+  expect(diagnostics?.decor).toHaveLength(7);
+  await page.locator('#close-management').click();
+  await expect(page.locator('#management-dialog')).toBeHidden();
+  await expect(page.locator('#manage-tank')).toBeFocused();
+
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.tank.id)).toBe('standard-30');
+  await page.locator('#manage-tank').click();
+  await page.locator('[data-tank-id="nano-20"]').click();
+  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(diagnostics?.fish.map((fish) => fish.id)).toEqual(remainingFishIds);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#management-dialog')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('runtime tank switching rebuilds the scene and decor bounds', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openFreshGame(page);
+  const initialCamera = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.camera.position);
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('nano-20'));
+  const nanoCamera = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.camera.position);
+  expect(nanoCamera).not.toEqual(initialCamera);
+  await page.locator('#decor-toggle').click();
+  await page.locator('[data-decor-kind="plant"]').click();
+  const nanoPoint = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
+  expect(nanoPoint).toBeDefined();
+  if (nanoPoint) await page.mouse.click(nanoPoint.x, nanoPoint.y);
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(1);
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('standard-30'));
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(7);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('gallery-60'));
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(0);
+  await page.locator('#decor-toggle').click();
+  await page.locator('[data-decor-kind="rock"]').click();
+  const galleryPoint = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
+  expect(galleryPoint).toBeDefined();
+  if (galleryPoint) await page.mouse.click(galleryPoint.x, galleryPoint.y);
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(1);
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.selectTank('nano-20'));
+  const restoredNano = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(restoredNano?.decor).toHaveLength(1);
+  expect(restoredNano?.decor[0].kind).toBe('plant');
+  expect(errors).toEqual([]);
+});
+
+test('legacy version 1 saves migrate without losing the 30L aquarium', async ({ page }) => {
+  await page.addInitScript(() => {
+    const now = Date.now();
+    localStorage.setItem('fishwatch2-save-v1', JSON.stringify({
+      version: 1,
+      savedAt: now,
+      activeTankId: 'standard-30',
+      fish: ['guppy', 'zebra-danio', 'neon-tetra'].map((speciesId, index) => ({
+        id: `fish-${index + 1}`, speciesId, ageSeconds: 60, growthSeconds: 30,
+        health: 100, comfort: 100, hunger: 28,
+      })),
+      food: [],
+      decor: [{ id: 'rock-1', kind: 'rock', x: -1.3, z: -0.3, rotation: 0.2 }],
+      waterQuality: 88,
+      elapsedSeconds: 60,
+      feedCooldown: 0,
+      filterCooldown: 0,
+      waterChangeCooldown: 0,
+    }));
+  });
+  await page.goto('/');
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  const restored = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+  expect(restored?.fishCount).toBe(3);
+  expect(restored?.decor).toHaveLength(1);
+  expect(restored?.elapsed).toBeGreaterThanOrEqual(60);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.saveNow());
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fishwatch2-save-v1') ?? '{}'));
+  expect(saved.version).toBe(2);
+  expect(Object.keys(saved.tanks)).toEqual(['nano-20', 'standard-30', 'gallery-60']);
+  expect(saved.tanks['standard-30'].fish).toHaveLength(3);
+});
+
 test('reload restores uneaten food and active cooldowns', async ({ page }) => {
   await openFreshGame(page);
   await page.locator('#feed-button').click();

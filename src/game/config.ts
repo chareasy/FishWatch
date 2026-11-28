@@ -9,6 +9,7 @@ export interface TankDefinition {
   width: number;
   height: number;
   depth: number;
+  maxFish: number;
 }
 
 export const TANKS: Record<TankId, TankDefinition> = {
@@ -19,6 +20,7 @@ export const TANKS: Record<TankId, TankDefinition> = {
     width: 4.2,
     height: 2.6,
     depth: 2.4,
+    maxFish: 3,
   },
   'standard-30': {
     id: 'standard-30',
@@ -27,6 +29,7 @@ export const TANKS: Record<TankId, TankDefinition> = {
     width: 6,
     height: 3.4,
     depth: 3,
+    maxFish: 5,
   },
   'gallery-60': {
     id: 'gallery-60',
@@ -35,6 +38,7 @@ export const TANKS: Record<TankId, TankDefinition> = {
     width: 8.5,
     height: 4,
     depth: 3.8,
+    maxFish: 8,
   },
 };
 

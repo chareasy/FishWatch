@@ -29,11 +29,11 @@
           </div>
         </div>
 
-        <div class="tank-context">
-          <span class="eyebrow">当前水景</span>
+        <button id="manage-tank" class="tank-context" type="button" aria-haspopup="dialog" aria-controls="management-dialog">
+          <span class="eyebrow">当前水景 · 管理</span>
           <strong id="tank-name">30L 标准方缸</strong>
-          <span id="stage-label">阶段 2 · 自然水景</span>
-        </div>
+          <span id="stage-label">阶段 3 · 多缸养成</span>
+        </button>
       </header>
 
       <aside id="status-panel" class="status-panel" aria-label="水景状态">
@@ -66,7 +66,7 @@
           <span id="save-status">自动存档</span>
           <button id="reset-game" type="button">重置进度</button>
         </div>
-        <p class="prototype-note">投喂后留意鱼儿摄食；残饵会污染水质。水草会随水流轻摆，沉木与砂石均可自由布置。</p>
+        <p class="prototype-note">投喂后留意鱼儿摄食；残饵会污染水质。三种缸体分别保存，选鱼、造景与成长互不影响。</p>
       </aside>
 
       <div id="camera-hint" class="camera-hint" aria-hidden="true">
@@ -115,7 +115,7 @@
         <div class="panel-heading">
           <div>
             <span class="eyebrow">造景工具</span>
-            <h2>布置 30L 水景</h2>
+            <h2 id="decor-title">布置 30L 水景</h2>
           </div>
           <button id="close-decor" class="icon-button" type="button" aria-label="完成布置">×</button>
         </div>
@@ -135,6 +135,34 @@
         </div>
         <p class="panel-note">也可以直接拖动已有素材；红色预览表示越界或占地冲突。</p>
       </aside>
+
+      <dialog id="management-dialog" class="management-dialog" aria-labelledby="management-title">
+        <div class="management-heading">
+          <div>
+            <span class="eyebrow">你的水景</span>
+            <h2 id="management-title">选择缸体与鱼儿</h2>
+          </div>
+          <button id="close-management" class="icon-button" type="button" aria-label="关闭水景管理">×</button>
+        </div>
+        <p class="management-intro">每口缸独立保存。先选空间，再放入喜欢的鱼；20L 最多 3 条，30L 最多 5 条，60L 最多 8 条。</p>
+        <section class="management-section" aria-labelledby="tank-options-title">
+          <div class="section-heading">
+            <h3 id="tank-options-title">选择缸体</h3>
+            <span>切换不会丢失原缸进度</span>
+          </div>
+          <div id="tank-options" class="tank-options"></div>
+        </section>
+        <section class="management-section" aria-labelledby="fish-options-title">
+          <div class="section-heading">
+            <h3 id="fish-options-title">选择鱼种</h3>
+            <span id="tank-capacity">3 / 5 条</span>
+          </div>
+          <div id="fish-options" class="fish-options"></div>
+          <div id="current-fish" class="current-fish"></div>
+        </section>
+        <p id="management-feedback" class="management-feedback" role="status" aria-live="polite"></p>
+        <p class="management-note">鱼儿的成长时间约 7–9 分钟；水质良好、吃饱后会持续成长。移出鱼儿不会影响造景。</p>
+      </dialog>
 
       <div id="feedback-toast" class="feedback-toast" role="status" aria-live="polite" hidden></div>
       <button id="restore-ui" type="button" hidden>显示界面</button>

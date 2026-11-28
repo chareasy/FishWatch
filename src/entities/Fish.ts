@@ -82,6 +82,7 @@ export class Fish {
   private readonly desiredVelocity = new THREE.Vector3();
   private readonly tailPivot = new THREE.Group();
   private readonly pectoralPivots: THREE.Group[] = [];
+  private readonly fineDetails = new THREE.Group();
   private random: () => number;
   private phase: number;
   private retargetIn = 0;
@@ -106,6 +107,7 @@ export class Fish {
     if (!finMaterial || !bodyMaterial) throw new Error(`Missing fish materials: ${species.id}`);
     const baseScale = species.id === 'zebra-danio' ? 0.92 : species.id === 'neon-tetra' ? 0.87 : 1;
     this.group.scale.setScalar(baseScale);
+    this.group.add(this.fineDetails);
 
     const body = new THREE.Mesh(bodyGeometry(species.id), bodyMaterial);
     body.scale.set(1, species.id === 'zebra-danio' ? 0.2 : 0.225, species.id === 'zebra-danio' ? 0.135 : 0.155);
@@ -203,6 +205,10 @@ export class Fish {
     this.group.scale.setScalar(baseScale * scale);
   }
 
+  setDetailLevel(detailed: boolean): void {
+    this.fineDetails.visible = detailed;
+  }
+
   stabilizeVisuals(): void {
     this.tailPivot.rotation.set(0, 0, 0);
     for (let index = 0; index < this.pectoralPivots.length; index += 1) {
@@ -241,11 +247,11 @@ export class Fish {
     );
     iris.scale.z = 0.35;
     iris.position.set(0.368, 0.066, side * 0.148);
-    this.group.add(iris);
+    this.fineDetails.add(iris);
 
     const glint = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 4), this.assets.eyeGlint);
     glint.position.set(0.376, 0.077, side * 0.158);
-    this.group.add(glint);
+    this.fineDetails.add(glint);
   }
 
   private addGill(side: number): void {
@@ -259,7 +265,7 @@ export class Fish {
       ));
     }
     const curve = new THREE.CatmullRomCurve3(points);
-    this.group.add(new THREE.Mesh(
+    this.fineDetails.add(new THREE.Mesh(
       new THREE.TubeGeometry(curve, 12, 0.004, 4, false),
       this.assets.driftwood,
     ));
@@ -271,7 +277,7 @@ export class Fish {
       new THREE.Vector3(-0.05, 0.058, side * 0.147),
       new THREE.Vector3(0.2, 0.05, side * 0.135),
     ]);
-    this.group.add(new THREE.Mesh(
+    this.fineDetails.add(new THREE.Mesh(
       new THREE.TubeGeometry(curve, 10, 0.0035, 4, false),
       this.assets.plantStem,
     ));
