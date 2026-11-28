@@ -24,6 +24,7 @@ interface ThreeGameDiagnostics {
     speciesId: FishSpeciesId;
     name: string;
     position: { x: number; y: number; z: number };
+    velocity: { x: number; y: number; z: number };
     growth: number;
     stage: GrowthStage;
     comfort: number;

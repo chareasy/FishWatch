@@ -6,6 +6,74 @@ async function openFreshGame(page: import('@playwright/test').Page): Promise<voi
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('aquarium-ready'));
 }
 
+test('schooling fish stay cohesive, separated and deterministic', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openFreshGame(page);
+
+  const runSchooling = () => page.evaluate(async () => {
+    const hooks = window.__THREE_GAME_TEST_HOOKS__;
+    await hooks?.seed(4242);
+    await hooks?.setState('gallery-60-full');
+    await hooks?.advance(12);
+    return window.__THREE_GAME_DIAGNOSTICS__?.fish.map((fish) => ({
+      speciesId: fish.speciesId,
+      position: fish.position,
+      velocity: fish.velocity,
+    }));
+  });
+
+  const first = await runSchooling();
+  expect(first).toHaveLength(8);
+  for (const speciesId of ['zebra-danio', 'neon-tetra'] as const) {
+    const school = first?.filter((fish) => fish.speciesId === speciesId) ?? [];
+    expect(school.length).toBeGreaterThan(1);
+    let minimumDistance = Number.POSITIVE_INFINITY;
+    let totalDistance = 0;
+    let pairs = 0;
+    for (let firstIndex = 0; firstIndex < school.length; firstIndex += 1) {
+      for (let secondIndex = firstIndex + 1; secondIndex < school.length; secondIndex += 1) {
+        const a = school[firstIndex].position;
+        const b = school[secondIndex].position;
+        const distance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        minimumDistance = Math.min(minimumDistance, distance);
+        totalDistance += distance;
+        pairs += 1;
+      }
+    }
+    expect(minimumDistance).toBeGreaterThan(0.3);
+    expect(totalDistance / pairs).toBeLessThan(1.1);
+
+    const meanVelocity = school.reduce((sum, fish) => ({
+      x: sum.x + fish.velocity.x,
+      y: sum.y + fish.velocity.y,
+      z: sum.z + fish.velocity.z,
+    }), { x: 0, y: 0, z: 0 });
+    const meanSpeed = Math.hypot(meanVelocity.x, meanVelocity.y, meanVelocity.z);
+    const alignment = school.reduce((sum, fish) => {
+      const speed = Math.hypot(fish.velocity.x, fish.velocity.y, fish.velocity.z);
+      return speed === 0 || meanSpeed === 0
+        ? sum
+        : sum + (fish.velocity.x * meanVelocity.x + fish.velocity.y * meanVelocity.y + fish.velocity.z * meanVelocity.z) / (speed * meanSpeed);
+    }, 0) / school.length;
+    expect(alignment).toBeGreaterThan(0.85);
+
+    for (const fish of school) {
+      expect(Math.abs(fish.position.x)).toBeLessThanOrEqual(3.8);
+      expect(fish.position.y).toBeGreaterThanOrEqual(0.45);
+      expect(fish.position.y).toBeLessThanOrEqual(3.65);
+      expect(Math.abs(fish.position.z)).toBeLessThanOrEqual(1.6);
+    }
+  }
+
+  const second = await runSchooling();
+  expect(second).toEqual(first);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setPausedForScreenshot(true));
+  const screenshot = await page.screenshot({ fullPage: true });
+  await testInfo.attach(`${testInfo.project.name}-schooling`, { body: screenshot, contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});
+
 test('feeding, water care, pause and growth form a working loop', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

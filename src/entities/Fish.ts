@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { AquariumAssets } from '../assets/AquariumAssets';
 import type { FishSpeciesDefinition, TankDefinition } from '../game/config';
-import type { FoodPelletState } from '../game/types';
+import type { DecorPlacementState, FoodPelletState } from '../game/types';
+import { calculateSchoolingSteering } from '../systems/Schooling';
+import type { SchoolingAgent } from '../systems/Schooling';
 import { disposeObject3D } from '../utils/dispose';
 
 function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeometry {
@@ -82,10 +84,16 @@ function pectoralGeometry(): THREE.BufferGeometry {
 
 export class Fish {
   readonly group = new THREE.Group();
+  readonly velocity = new THREE.Vector3();
 
-  private readonly velocity = new THREE.Vector3();
+  get position(): THREE.Vector3 {
+    return this.group.position;
+  }
+
   private readonly target = new THREE.Vector3();
   private readonly desiredVelocity = new THREE.Vector3();
+  private readonly wanderDirection = new THREE.Vector3();
+  private readonly steering = new THREE.Vector3();
   private readonly tailPivot = new THREE.Group();
   private readonly pectoralPivots: THREE.Group[] = [];
   private readonly fineDetails = new THREE.Group();
@@ -161,7 +169,8 @@ export class Fish {
     elapsedSeconds: number,
     speed: number,
     nearestFood?: FoodPelletState,
-    schoolTarget?: THREE.Vector3,
+    schoolNeighbors?: readonly SchoolingAgent[],
+    decor: readonly DecorPlacementState[] = [],
   ): string | null {
     if (deltaSeconds <= 0) return null;
     this.retargetIn -= deltaSeconds;
@@ -175,14 +184,30 @@ export class Fish {
         this.chooseTarget(this.random);
         return nearestFood.id;
       }
-    } else {
-      if (schoolTarget && this.species.behavior === 'schooling') this.target.lerp(schoolTarget, 0.18);
-      if (this.group.position.distanceToSquared(this.target) < 0.04) {
-        this.chooseTarget(this.random);
-      }
+    } else if (this.group.position.distanceToSquared(this.target) < 0.04) {
+      this.chooseTarget(this.random);
     }
 
-    this.desiredVelocity.copy(this.target).sub(this.group.position).normalize().multiplyScalar(speed);
+    this.wanderDirection.copy(this.target).sub(this.group.position).normalize();
+    if (this.species.behavior === 'schooling' && schoolNeighbors) {
+      calculateSchoolingSteering(
+        this.group.position,
+        schoolNeighbors,
+        this,
+        decor,
+        this.tank,
+        this.steering,
+      );
+      const schoolingWeight = nearestFood ? 0.38 : 1;
+      this.desiredVelocity
+        .copy(this.wanderDirection)
+        .multiplyScalar(nearestFood ? 0.82 : 0.48)
+        .addScaledVector(this.steering, schoolingWeight)
+        .normalize()
+        .multiplyScalar(speed);
+    } else {
+      this.desiredVelocity.copy(this.wanderDirection).multiplyScalar(speed);
+    }
     this.velocity.lerp(this.desiredVelocity, 1 - Math.exp(-deltaSeconds * 1.8));
     this.group.position.addScaledVector(this.velocity, deltaSeconds);
     this.group.position.x = THREE.MathUtils.clamp(this.group.position.x, -this.tank.width / 2 + 0.45, this.tank.width / 2 - 0.45);

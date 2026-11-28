@@ -42,8 +42,7 @@ export class Game {
   private readonly reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly pelletPosition = new THREE.Vector3();
   private readonly targetedFood = new Set<string>();
-  private readonly schoolCenters = new Map<FishSpeciesId, THREE.Vector3>();
-  private readonly schoolCounts = new Map<FishSpeciesId, number>();
+  private readonly schoolMembers = new Map<FishSpeciesId, Fish[]>();
   private rng = createSeededRandom(INITIAL_SEED);
   private simulationSeed = INITIAL_SEED;
   private keyLight: THREE.DirectionalLight | null = null;
@@ -216,18 +215,13 @@ export class Game {
     this.decorField.update(animationElapsed);
 
     const snapshot = this.state.getSnapshot();
-    this.schoolCenters.clear();
-    this.schoolCounts.clear();
+    this.schoolMembers.clear();
     for (const entity of this.fish) {
       const fishState = snapshot.fish.find((fish) => fish.id === entity.fishId);
       if (!fishState || FISH_SPECIES[fishState.speciesId].behavior !== 'schooling') continue;
-      const center = this.schoolCenters.get(fishState.speciesId) ?? new THREE.Vector3();
-      center.add(entity.group.position);
-      this.schoolCenters.set(fishState.speciesId, center);
-      this.schoolCounts.set(fishState.speciesId, (this.schoolCounts.get(fishState.speciesId) ?? 0) + 1);
-    }
-    for (const [speciesId, center] of this.schoolCenters) {
-      center.divideScalar(this.schoolCounts.get(speciesId) ?? 1);
+      const members = this.schoolMembers.get(fishState.speciesId) ?? [];
+      members.push(entity);
+      this.schoolMembers.set(fishState.speciesId, members);
     }
 
     this.targetedFood.clear();
@@ -250,8 +244,8 @@ export class Game {
       if (nearestFood) this.targetedFood.add(nearestFood.id);
       const hungerSpeed = fishState.hunger > 85 ? 0.75 : 1;
       entity.setGrowthScale(growthScaleFor(fishState));
-      const schoolTarget = (this.schoolCounts.get(fishState.speciesId) ?? 0) > 1
-        ? this.schoolCenters.get(fishState.speciesId)
+      const schoolNeighbors = species.behavior === 'schooling'
+        ? this.schoolMembers.get(fishState.speciesId)
         : undefined;
       const eatenId = this.reducedMotion && !paused && nearestFood
         ? entity.tryConsumeFood(nearestFood, 16) ? nearestFood.id : null
@@ -260,7 +254,8 @@ export class Game {
           animationElapsed,
           species.speed * comfortSpeed * hungerSpeed * (nearestFood ? 1.3 : 1),
           nearestFood ?? undefined,
-          schoolTarget,
+          schoolNeighbors,
+          snapshot.decor,
         );
       if (eatenId) this.state.consumeFood(eatenId, fishState.id);
     }
@@ -770,6 +765,11 @@ export class Game {
             x: entity.group.position.x,
             y: entity.group.position.y,
             z: entity.group.position.z,
+          },
+          velocity: {
+            x: entity.velocity.x,
+            y: entity.velocity.y,
+            z: entity.velocity.z,
           },
           growth: growthProgressFor(fish),
           stage: growthStageFor(fish),
