@@ -1,7 +1,78 @@
 import * as THREE from 'three';
+import type { AquariumAssets } from '../assets/AquariumAssets';
 import type { FishSpeciesDefinition, TankDefinition } from '../game/config';
 import type { FoodPelletState } from '../game/types';
 import { disposeObject3D } from '../utils/dispose';
+
+function bodyGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeometry {
+  const profiles: Record<FishSpeciesDefinition['id'], Array<[number, number]>> = {
+    guppy: [[0.015, -0.53], [0.07, -0.47], [0.15, -0.34], [0.21, -0.12], [0.22, 0.08], [0.18, 0.28], [0.1, 0.44], [0.025, 0.53]],
+    'zebra-danio': [[0.012, -0.55], [0.055, -0.48], [0.11, -0.33], [0.15, -0.1], [0.145, 0.12], [0.1, 0.32], [0.045, 0.48], [0.012, 0.55]],
+    'neon-tetra': [[0.014, -0.47], [0.07, -0.4], [0.15, -0.24], [0.19, -0.02], [0.17, 0.2], [0.1, 0.37], [0.025, 0.47]],
+  };
+  const points = profiles[speciesId].map(([radius, length]) => new THREE.Vector2(radius, length));
+  const geometry = new THREE.LatheGeometry(points, 24);
+  geometry.rotateZ(-Math.PI / 2);
+  const positions = geometry.attributes.position;
+  const uvs = geometry.attributes.uv;
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxRadius = 0;
+  for (let index = 0; index < positions.count; index += 1) {
+    minX = Math.min(minX, positions.getX(index));
+    maxX = Math.max(maxX, positions.getX(index));
+    maxRadius = Math.max(maxRadius, Math.hypot(positions.getY(index), positions.getZ(index)));
+  }
+  for (let index = 0; index < positions.count; index += 1) {
+    uvs.setXY(
+      index,
+      (positions.getX(index) - minX) / (maxX - minX),
+      THREE.MathUtils.clamp(0.5 + positions.getY(index) / (maxRadius * 2), 0, 1),
+    );
+  }
+  uvs.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function tailGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0.04, 0.045);
+  if (speciesId === 'guppy') {
+    shape.bezierCurveTo(-0.16, 0.13, -0.43, 0.36, -0.49, 0.31);
+    shape.bezierCurveTo(-0.42, 0.12, -0.42, -0.12, -0.49, -0.31);
+    shape.bezierCurveTo(-0.4, -0.35, -0.14, -0.13, 0.04, -0.045);
+  } else {
+    shape.quadraticCurveTo(-0.24, 0.16, -0.43, 0.25);
+    shape.quadraticCurveTo(-0.34, 0.02, -0.43, -0.25);
+    shape.quadraticCurveTo(-0.22, -0.15, 0.04, -0.045);
+  }
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape, 12);
+}
+
+function dorsalGeometry(speciesId: FishSpeciesDefinition['id']): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0.23, 0);
+  if (speciesId === 'guppy') {
+    shape.quadraticCurveTo(-0.02, 0.34, -0.35, 0.27);
+    shape.quadraticCurveTo(-0.3, 0.08, -0.4, 0);
+  } else {
+    shape.quadraticCurveTo(-0.03, 0.22, -0.3, 0.17);
+    shape.lineTo(-0.34, 0);
+  }
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape, 10);
+}
+
+function pectoralGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.quadraticCurveTo(-0.12, -0.03, -0.24, -0.14);
+  shape.quadraticCurveTo(-0.13, -0.2, 0.025, -0.035);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape, 8);
+}
 
 export class Fish {
   readonly group = new THREE.Group();
@@ -10,15 +81,17 @@ export class Fish {
   private readonly target = new THREE.Vector3();
   private readonly desiredVelocity = new THREE.Vector3();
   private readonly tailPivot = new THREE.Group();
+  private readonly pectoralPivots: THREE.Group[] = [];
   private random: () => number;
   private phase: number;
   private retargetIn = 0;
   private turnAngle = 0;
 
   constructor(
-    species: FishSpeciesDefinition,
+    private readonly species: FishSpeciesDefinition,
     private readonly tank: TankDefinition,
     rng: () => number,
+    private readonly assets: AquariumAssets,
   ) {
     this.random = rng;
     this.phase = rng() * Math.PI * 2;
@@ -28,52 +101,45 @@ export class Fish {
       (rng() - 0.5) * tank.depth * 0.5,
     );
 
-    const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: species.bodyColor,
-      roughness: 0.48,
-      metalness: 0.12,
-    });
-    const finMaterial = new THREE.MeshStandardMaterial({
-      color: species.finColor,
-      roughness: 0.58,
-      transparent: true,
-      opacity: 0.86,
-      side: THREE.DoubleSide,
-    });
-    const accentMaterial = new THREE.MeshStandardMaterial({
-      color: species.accentColor,
-      roughness: 0.5,
-    });
-    const eyeMaterial = new THREE.MeshStandardMaterial({ color: '#101817', roughness: 0.2 });
+    const finMaterial = assets.fishFin.get(species.id);
+    const bodyMaterial = assets.fishBody.get(species.id);
+    if (!finMaterial || !bodyMaterial) throw new Error(`Missing fish materials: ${species.id}`);
+    const baseScale = species.id === 'zebra-danio' ? 0.92 : species.id === 'neon-tetra' ? 0.87 : 1;
+    this.group.scale.setScalar(baseScale);
 
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), bodyMaterial);
-    body.scale.set(0.55, 0.23, 0.16);
+    const body = new THREE.Mesh(bodyGeometry(species.id), bodyMaterial);
+    body.scale.set(1, species.id === 'zebra-danio' ? 0.2 : 0.225, species.id === 'zebra-danio' ? 0.135 : 0.155);
     body.castShadow = true;
     this.group.add(body);
 
-    const accent = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), accentMaterial);
-    accent.scale.set(0.34, 0.075, 0.163);
-    accent.position.set(0.05, 0.015, 0);
-    this.group.add(accent);
-
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.38, 3), finMaterial);
-    tail.rotation.z = Math.PI / 2;
-    tail.scale.z = 0.35;
-    tail.position.x = -0.13;
-    this.tailPivot.position.x = -0.48;
+    this.tailPivot.position.x = -0.47;
+    const tail = new THREE.Mesh(tailGeometry(species.id), finMaterial);
+    tail.castShadow = true;
     this.tailPivot.add(tail);
     this.group.add(this.tailPivot);
 
-    const dorsalFin = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.28, 3), finMaterial);
-    dorsalFin.scale.z = 0.25;
-    dorsalFin.position.set(-0.05, 0.26, 0);
-    this.group.add(dorsalFin);
+    const dorsal = new THREE.Mesh(dorsalGeometry(species.id), finMaterial);
+    dorsal.position.set(-0.03, 0.18, 0);
+    dorsal.castShadow = true;
+    this.group.add(dorsal);
 
-    const eyeGeometry = new THREE.SphereGeometry(0.027, 8, 6);
+    const pelvic = new THREE.Mesh(pectoralGeometry(), finMaterial);
+    pelvic.position.set(-0.12, -0.15, 0);
+    pelvic.rotation.z = Math.PI;
+    this.group.add(pelvic);
+
+    const pectoralGeometryInstance = pectoralGeometry();
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
-      eye.position.set(0.37, 0.065, side * 0.137);
-      this.group.add(eye);
+      const pivot = new THREE.Group();
+      pivot.position.set(0.19, -0.015, side * 0.135);
+      pivot.rotation.x = side * 0.85;
+      const fin = new THREE.Mesh(pectoralGeometryInstance, finMaterial);
+      pivot.add(fin);
+      this.pectoralPivots.push(pivot);
+      this.group.add(pivot);
+      this.addEye(side);
+      this.addGill(side);
+      this.addLateralLine(side);
     }
 
     this.chooseTarget(rng);
@@ -115,7 +181,13 @@ export class Fish {
     );
     this.turnAngle += angleDifference * Math.min(1, deltaSeconds * 5);
     this.group.rotation.y = this.turnAngle;
-    this.tailPivot.rotation.y = Math.sin(elapsedSeconds * 8 + this.phase) * (0.22 + Math.min(0.24, speed * 0.4));
+    const swim = elapsedSeconds * (6.5 + speed * 3) + this.phase;
+    this.tailPivot.rotation.y = Math.sin(swim) * (0.24 + Math.min(0.25, speed * 0.42));
+    this.tailPivot.rotation.z = Math.sin(swim * 0.5) * 0.035;
+    for (let index = 0; index < this.pectoralPivots.length; index += 1) {
+      const side = index === 0 ? -1 : 1;
+      this.pectoralPivots[index].rotation.x = side * (0.85 + Math.sin(swim * 1.35 + index) * 0.24);
+    }
     return null;
   }
 
@@ -127,17 +199,22 @@ export class Fish {
   }
 
   setGrowthScale(scale: number): void {
-    this.group.scale.setScalar(scale);
+    const baseScale = this.species.id === 'zebra-danio' ? 0.92 : this.species.id === 'neon-tetra' ? 0.87 : 1;
+    this.group.scale.setScalar(baseScale * scale);
   }
 
   stabilizeVisuals(): void {
-    this.tailPivot.rotation.y = 0;
+    this.tailPivot.rotation.set(0, 0, 0);
+    for (let index = 0; index < this.pectoralPivots.length; index += 1) {
+      this.pectoralPivots[index].rotation.x = index === 0 ? -0.85 : 0.85;
+    }
   }
 
   reset(rng: () => number): void {
     this.random = rng;
     this.phase = rng() * Math.PI * 2;
     this.turnAngle = 0;
+    this.group.rotation.y = 0;
     this.group.position.set(
       (rng() - 0.5) * this.tank.width * 0.55,
       0.65 + rng() * (this.tank.height - 1.3),
@@ -150,7 +227,54 @@ export class Fish {
   }
 
   dispose(): void {
-    disposeObject3D(this.group);
+    disposeObject3D(this.group, false);
+  }
+
+  private addEye(side: number): void {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 8), this.assets.eye);
+    eye.position.set(0.36, 0.065, side * 0.12);
+    this.group.add(eye);
+
+    const iris = new THREE.Mesh(
+      new THREE.SphereGeometry(0.021, 10, 6),
+      this.assets.iris,
+    );
+    iris.scale.z = 0.35;
+    iris.position.set(0.368, 0.066, side * 0.148);
+    this.group.add(iris);
+
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 4), this.assets.eyeGlint);
+    glint.position.set(0.376, 0.077, side * 0.158);
+    this.group.add(glint);
+  }
+
+  private addGill(side: number): void {
+    const points: THREE.Vector3[] = [];
+    for (let index = 0; index <= 12; index += 1) {
+      const angle = -1.15 + index / 12 * 2.3;
+      points.push(new THREE.Vector3(
+        0.25 + Math.cos(angle) * 0.045,
+        0.015 + Math.sin(angle) * 0.105,
+        side * (0.135 + Math.sin(angle) * 0.008),
+      ));
+    }
+    const curve = new THREE.CatmullRomCurve3(points);
+    this.group.add(new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 12, 0.004, 4, false),
+      this.assets.driftwood,
+    ));
+  }
+
+  private addLateralLine(side: number): void {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.3, 0.045, side * 0.11),
+      new THREE.Vector3(-0.05, 0.058, side * 0.147),
+      new THREE.Vector3(0.2, 0.05, side * 0.135),
+    ]);
+    this.group.add(new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 10, 0.0035, 4, false),
+      this.assets.plantStem,
+    ));
   }
 
   private chooseTarget(rng: () => number): void {

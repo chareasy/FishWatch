@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DECOR_DEFINITIONS } from '../game/config';
 import type { DecorKind, TankDefinition } from '../game/config';
 import type { GameIntent } from '../game/types';
 import type { DecorField } from '../entities/DecorField';
@@ -236,7 +237,20 @@ export class DecorPlacement {
       const selected = this.field.group.children.find((child) => child.userData.decorId === id);
       if (selected) return { id, x: selected.position.x, z: selected.position.z };
     }
-    return null;
+    if (!this.rayToPlane()) return null;
+    let nearest: { id: string; x: number; z: number } | null = null;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (const child of this.field.group.children) {
+      if (typeof child.userData.decorId !== 'string') continue;
+      const definition = DECOR_DEFINITIONS[child.userData.decorKind as DecorKind];
+      const radius = Math.max(definition.width, definition.depth) * 0.48;
+      const distance = Math.hypot(child.position.x - this.point.x, child.position.z - this.point.z);
+      if (distance <= radius && distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = { id: child.userData.decorId, x: child.position.x, z: child.position.z };
+      }
+    }
+    return nearest;
   }
 
   private updateGhost(): void {

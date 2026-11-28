@@ -1,81 +1,185 @@
 import * as THREE from 'three';
+import type { AquariumAssets } from '../assets/AquariumAssets';
 import type { TankDefinition } from '../game/config';
+import { createSeededRandom } from '../utils/random';
 import { disposeObject3D } from '../utils/dispose';
+
+function backdropTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas 2D is unavailable');
+  const gradient = context.createLinearGradient(0, 0, 0, 512);
+  gradient.addColorStop(0, '#263d37');
+  gradient.addColorStop(0.45, '#172b27');
+  gradient.addColorStop(1, '#101c19');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 256, 512);
+  const random = createSeededRandom(512);
+  for (let index = 0; index < 90; index += 1) {
+    context.fillStyle = `rgba(4,13,11,${0.025 + random() * 0.05})`;
+    context.beginPath();
+    context.arc(random() * 256, random() * 512, 2 + random() * 22, 0, Math.PI * 2);
+    context.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
 export class AquariumWorld {
   readonly group = new THREE.Group();
 
   private readonly waterSurface: THREE.Mesh;
   private readonly water: THREE.Mesh<THREE.BoxGeometry, THREE.MeshPhysicalMaterial>;
+  private readonly caustics: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly bubbles: THREE.InstancedMesh;
+  private readonly bubbleSeeds: Array<{ x: number; y: number; z: number; speed: number; scale: number }> = [];
+  private readonly transform = new THREE.Object3D();
+  private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly backdropMap = backdropTexture();
   private reducedMotion = false;
 
-  constructor(private readonly tank: TankDefinition) {
+  constructor(
+    private readonly tank: TankDefinition,
+    private readonly assets: AquariumAssets,
+  ) {
     this.group.add(this.createRoomFloor());
+    this.group.add(this.createCabinet());
+    this.group.add(this.createBackdrop());
     this.group.add(this.createTankFrame());
     this.group.add(this.createSubstrate());
+    this.group.add(this.createGravel());
     this.water = this.createWater();
     this.group.add(this.water);
     this.waterSurface = this.createWaterSurface();
     this.group.add(this.waterSurface);
+    this.caustics = this.createCaustics();
+    this.group.add(this.caustics);
+    this.bubbles = this.createBubbles();
+    this.group.add(this.bubbles);
+    this.group.add(this.createSuspendedParticles());
+    this.update(0);
   }
 
   update(elapsedSeconds: number): void {
-    if (this.reducedMotion) return;
-    this.waterSurface.position.y = this.tank.height - 0.12 + Math.sin(elapsedSeconds * 0.8) * 0.006;
+    const time = this.reducedMotion ? 0 : elapsedSeconds;
+    this.waterSurface.position.y = this.tank.height - 0.12 + Math.sin(time * 0.8) * 0.006;
+    this.assets.waterNormal.offset.set(time * 0.012, time * -0.008);
+    this.assets.causticMap.offset.set(time * 0.018, time * 0.011);
+    this.caustics.material.opacity = 0.1 + (Math.sin(time * 0.45) + 1) * 0.025;
+
+    for (let index = 0; index < this.bubbleSeeds.length; index += 1) {
+      const seed = this.bubbleSeeds[index];
+      const rise = (seed.y + time * seed.speed) % (this.tank.height - 0.35);
+      this.transform.position.set(
+        seed.x + Math.sin(time * 0.7 + index) * 0.045,
+        0.2 + rise,
+        seed.z,
+      );
+      this.transform.scale.setScalar(seed.scale * (0.75 + rise / this.tank.height * 0.35));
+      this.transform.updateMatrix();
+      this.bubbles.setMatrixAt(index, this.transform.matrix);
+    }
+    this.bubbles.instanceMatrix.needsUpdate = true;
   }
 
   setReducedMotion(enabled: boolean): void {
     this.reducedMotion = enabled;
-    if (enabled) this.waterSurface.position.y = this.tank.height - 0.12;
+    if (enabled) this.update(0);
   }
 
   setWaterQuality(quality: number): void {
     const clarity = THREE.MathUtils.clamp(quality / 100, 0, 1);
-    this.water.material.color.set('#476d58').lerp(new THREE.Color('#477d76'), clarity);
+    this.water.material.color.set('#4a6650').lerp(new THREE.Color('#3b7772'), clarity);
     this.water.material.opacity = 0.22 - clarity * 0.1;
   }
 
   dispose(): void {
-    disposeObject3D(this.group);
+    disposeObject3D(this.group, false);
+    this.backdropMap.dispose();
+    for (const material of this.ownedMaterials) material.dispose();
+  }
+
+  private own<T extends THREE.Material>(material: T): T {
+    this.ownedMaterials.push(material);
+    return material;
   }
 
   private createRoomFloor(): THREE.Mesh {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      new THREE.MeshStandardMaterial({ color: '#16201f', roughness: 0.92 }),
+      this.own(new THREE.MeshStandardMaterial({ color: '#141b19', roughness: 0.88 })),
     );
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.2;
+    floor.position.y = -1.08;
     floor.receiveShadow = true;
     return floor;
   }
 
+  private createCabinet(): THREE.Group {
+    const cabinet = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(this.tank.width + 0.45, 0.86, this.tank.depth + 0.38),
+      this.assets.cabinet,
+    );
+    body.position.y = -0.55;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    cabinet.add(body);
+
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(this.tank.width + 0.2, 0.12, this.tank.depth + 0.16),
+      this.assets.frame,
+    );
+    plinth.position.y = -0.97;
+    cabinet.add(plinth);
+
+    const doorMaterial = this.own(new THREE.MeshStandardMaterial({
+      color: '#241e18', roughness: 0.68,
+    }));
+    const door = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.tank.width * 0.72, 0.62),
+      doorMaterial,
+    );
+    door.position.set(0, -0.53, this.tank.depth / 2 + 0.195);
+    cabinet.add(door);
+    const handle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.025, 0.2, 0.025),
+      this.assets.frame,
+    );
+    handle.position.set(this.tank.width * 0.32, -0.53, this.tank.depth / 2 + 0.215);
+    cabinet.add(handle);
+    return cabinet;
+  }
+
+  private createBackdrop(): THREE.Mesh {
+    const backdrop = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.tank.width - 0.08, this.tank.height),
+      this.own(new THREE.MeshStandardMaterial({
+        map: this.backdropMap,
+        color: '#a2b0a2',
+        roughness: 1,
+      })),
+    );
+    backdrop.position.set(0, this.tank.height / 2, -this.tank.depth / 2 + 0.015);
+    backdrop.receiveShadow = true;
+    return backdrop;
+  }
+
   private createTankFrame(): THREE.Group {
     const frame = new THREE.Group();
-    const glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: '#b9d8d1',
-      roughness: 0.08,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.075,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const backMaterial = glassMaterial.clone();
-    backMaterial.opacity = 0.14;
-    const frontMaterial = glassMaterial.clone();
-    frontMaterial.opacity = 0.035;
-
     const back = new THREE.Mesh(
       new THREE.PlaneGeometry(this.tank.width, this.tank.height),
-      backMaterial,
+      this.assets.glass,
     );
-    back.position.set(0, this.tank.height / 2, -this.tank.depth / 2);
+    back.position.set(0, this.tank.height / 2, -this.tank.depth / 2 - 0.005);
     frame.add(back);
 
     const front = new THREE.Mesh(
       new THREE.PlaneGeometry(this.tank.width, this.tank.height),
-      frontMaterial,
+      this.assets.glass,
     );
     front.position.set(0, this.tank.height / 2, this.tank.depth / 2);
     frame.add(front);
@@ -83,86 +187,183 @@ export class AquariumWorld {
     for (const side of [-1, 1]) {
       const panel = new THREE.Mesh(
         new THREE.PlaneGeometry(this.tank.depth, this.tank.height),
-        glassMaterial,
+        this.assets.glass,
       );
       panel.rotation.y = Math.PI / 2;
       panel.position.set(side * this.tank.width / 2, this.tank.height / 2, 0);
       frame.add(panel);
     }
 
-    const rimMaterial = new THREE.MeshStandardMaterial({
-      color: '#273331',
-      roughness: 0.38,
-      metalness: 0.55,
-    });
     const base = new THREE.Mesh(
-      new THREE.BoxGeometry(this.tank.width + 0.18, 0.16, this.tank.depth + 0.18),
-      rimMaterial,
+      new THREE.BoxGeometry(this.tank.width + 0.18, 0.14, this.tank.depth + 0.18),
+      this.assets.frame,
     );
-    base.position.y = -0.08;
+    base.position.y = -0.04;
     base.castShadow = true;
     base.receiveShadow = true;
     frame.add(base);
 
-    const longRimGeometry = new THREE.BoxGeometry(this.tank.width + 0.14, 0.07, 0.07);
-    const shortRimGeometry = new THREE.BoxGeometry(0.07, 0.07, this.tank.depth + 0.14);
+    const longRimGeometry = new THREE.BoxGeometry(this.tank.width + 0.16, 0.075, 0.085);
+    const shortRimGeometry = new THREE.BoxGeometry(0.085, 0.075, this.tank.depth + 0.16);
     for (const z of [-this.tank.depth / 2, this.tank.depth / 2]) {
-      const rim = new THREE.Mesh(longRimGeometry, rimMaterial);
-      rim.position.set(0, this.tank.height, z);
+      const rim = new THREE.Mesh(longRimGeometry, this.assets.frame);
+      rim.position.set(0, this.tank.height + 0.015, z);
+      rim.castShadow = true;
       frame.add(rim);
+      const seal = new THREE.Mesh(
+        new THREE.BoxGeometry(this.tank.width, 0.028, 0.035),
+        this.assets.silicone,
+      );
+      seal.position.set(0, this.tank.height - 0.035, z + Math.sign(z) * -0.025);
+      frame.add(seal);
     }
     for (const x of [-this.tank.width / 2, this.tank.width / 2]) {
-      const rim = new THREE.Mesh(shortRimGeometry, rimMaterial);
-      rim.position.set(x, this.tank.height, 0);
+      const rim = new THREE.Mesh(shortRimGeometry, this.assets.frame);
+      rim.position.set(x, this.tank.height + 0.015, 0);
+      rim.castShadow = true;
       frame.add(rim);
     }
 
+    const reflectionMaterial = this.own(new THREE.MeshBasicMaterial({
+      color: '#d7ede3', transparent: true, opacity: 0.055, depthWrite: false,
+    }));
+    for (const x of [-this.tank.width * 0.31, this.tank.width * 0.18]) {
+      const reflection = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.045, this.tank.height * 0.88),
+        reflectionMaterial,
+      );
+      reflection.position.set(x, this.tank.height * 0.51, this.tank.depth / 2 + 0.008);
+      reflection.rotation.z = -0.13;
+      reflection.renderOrder = 9;
+      frame.add(reflection);
+    }
     return frame;
   }
 
-  private createSubstrate(): THREE.Mesh {
-    const substrate = new THREE.Mesh(
-      new THREE.BoxGeometry(this.tank.width - 0.12, 0.14, this.tank.depth - 0.12),
-      new THREE.MeshStandardMaterial({ color: '#82765d', roughness: 0.96 }),
+  private createSubstrate(): THREE.Group {
+    const substrate = new THREE.Group();
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(this.tank.width - 0.12, 0.13, this.tank.depth - 0.12),
+      this.assets.substrate,
     );
-    substrate.position.y = 0.02;
-    substrate.receiveShadow = true;
+    base.position.y = 0.055;
+    base.receiveShadow = true;
+    substrate.add(base);
+
+    const geometry = new THREE.PlaneGeometry(
+      this.tank.width - 0.14,
+      this.tank.depth - 0.14,
+      40,
+      24,
+    );
+    const positions = geometry.attributes.position;
+    const random = createSeededRandom(811);
+    for (let index = 0; index < positions.count; index += 1) {
+      positions.setZ(index, random() * 0.035);
+    }
+    geometry.computeVertexNormals();
+    const sand = new THREE.Mesh(geometry, this.assets.substrate);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.y = 0.135;
+    sand.receiveShadow = true;
+    substrate.add(sand);
     return substrate;
+  }
+
+  private createGravel(): THREE.InstancedMesh {
+    const random = createSeededRandom(822);
+    const geometry = new THREE.IcosahedronGeometry(1, 0);
+    const colors = ['#807965', '#a19374', '#5e6256', '#b2a282', '#706d5d'];
+    const gravel = new THREE.InstancedMesh(geometry, this.assets.rock, 180);
+    for (let index = 0; index < gravel.count; index += 1) {
+      const scale = 0.025 + random() * 0.055;
+      this.transform.position.set(
+        (random() - 0.5) * (this.tank.width - 0.3),
+        0.14 + scale * 0.28,
+        (random() - 0.5) * (this.tank.depth - 0.3),
+      );
+      this.transform.rotation.set(random() * 3, random() * 3, random() * 3);
+      this.transform.scale.set(scale * (1 + random()), scale * 0.65, scale);
+      this.transform.updateMatrix();
+      gravel.setMatrixAt(index, this.transform.matrix);
+      gravel.setColorAt(index, new THREE.Color(colors[Math.floor(random() * colors.length)]));
+    }
+    gravel.receiveShadow = true;
+    return gravel;
   }
 
   private createWater(): THREE.Mesh<THREE.BoxGeometry, THREE.MeshPhysicalMaterial> {
     const water = new THREE.Mesh(
-      new THREE.BoxGeometry(this.tank.width - 0.1, this.tank.height - 0.18, this.tank.depth - 0.1),
-      new THREE.MeshPhysicalMaterial({
-        color: '#477d76',
-        roughness: 0.18,
-        metalness: 0,
-        transparent: true,
-        opacity: 0.12,
-        depthWrite: false,
-        side: THREE.BackSide,
-      }),
+      new THREE.BoxGeometry(this.tank.width - 0.1, this.tank.height - 0.2, this.tank.depth - 0.1),
+      this.assets.water,
     );
     water.position.y = this.tank.height / 2;
+    water.renderOrder = 3;
     return water;
   }
 
   private createWaterSurface(): THREE.Mesh {
     const surface = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.tank.width - 0.1, this.tank.depth - 0.1),
-      new THREE.MeshPhysicalMaterial({
-        color: '#9bc1b8',
-        roughness: 0.12,
-        metalness: 0.08,
-        transparent: true,
-        opacity: 0.2,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
+      new THREE.PlaneGeometry(this.tank.width - 0.1, this.tank.depth - 0.1, 24, 16),
+      this.assets.waterSurface,
     );
     surface.rotation.x = -Math.PI / 2;
     surface.position.y = this.tank.height - 0.12;
+    surface.renderOrder = 4;
     return surface;
   }
 
+  private createCaustics(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+    const caustics = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.tank.width - 0.18, this.tank.depth - 0.18),
+      this.own(new THREE.MeshBasicMaterial({
+        map: this.assets.causticMap,
+        color: '#d8f0c8',
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })),
+    );
+    caustics.rotation.x = -Math.PI / 2;
+    caustics.position.y = 0.178;
+    caustics.renderOrder = 2;
+    return caustics;
+  }
+
+  private createBubbles(): THREE.InstancedMesh {
+    const random = createSeededRandom(833);
+    const material = this.own(new THREE.MeshPhysicalMaterial({
+      color: '#d3eee3', roughness: 0.08, metalness: 0.15,
+      transparent: true, opacity: 0.22, depthWrite: false,
+    }));
+    const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), material, 30);
+    bubbles.frustumCulled = false;
+    bubbles.renderOrder = 5;
+    for (let index = 0; index < bubbles.count; index += 1) {
+      this.bubbleSeeds.push({
+        x: (random() - 0.5) * (this.tank.width - 0.6),
+        y: random() * (this.tank.height - 0.35),
+        z: (random() - 0.5) * (this.tank.depth - 0.6),
+        speed: 0.09 + random() * 0.16,
+        scale: 0.009 + random() * 0.017,
+      });
+    }
+    return bubbles;
+  }
+
+  private createSuspendedParticles(): THREE.Points {
+    const random = createSeededRandom(844);
+    const positions = new Float32Array(120 * 3);
+    for (let index = 0; index < 120; index += 1) {
+      positions[index * 3] = (random() - 0.5) * (this.tank.width - 0.3);
+      positions[index * 3 + 1] = 0.3 + random() * (this.tank.height - 0.5);
+      positions[index * 3 + 2] = (random() - 0.5) * (this.tank.depth - 0.3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    return new THREE.Points(geometry, this.own(new THREE.PointsMaterial({
+      color: '#d5dfc4', size: 0.012, transparent: true, opacity: 0.3, depthWrite: false,
+    })));
+  }
 }

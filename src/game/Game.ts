@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { AquariumAssets } from '../assets/AquariumAssets';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
@@ -26,8 +28,10 @@ export class Game {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   private readonly state: GameState;
   private readonly saveSystem = new SaveSystem();
+  private readonly assets: AquariumAssets;
+  private readonly environmentTarget: THREE.WebGLRenderTarget;
   private readonly world: AquariumWorld;
-  private readonly decorField = new DecorField();
+  private readonly decorField: DecorField;
   private readonly foodPellets = new FoodPellets();
   private readonly fish: Fish[] = [];
   private readonly cameraRig: CameraRig;
@@ -37,7 +41,9 @@ export class Game {
   private readonly loop: Loop;
   private readonly reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly pelletPosition = new THREE.Vector3();
+  private readonly targetedFood = new Set<string>();
   private rng = createSeededRandom(INITIAL_SEED);
+  private simulationSeed = INITIAL_SEED;
   private keyLight: THREE.DirectionalLight | null = null;
   private frame = 0;
   private hudAccumulator = 0;
@@ -50,10 +56,19 @@ export class Game {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.transmissionResolutionScale = 0.5;
     this.scene.background = new THREE.Color('#101a19');
-    this.scene.fog = new THREE.Fog('#101a19', 15, 34);
+    this.scene.fog = new THREE.Fog('#101a19', 18, 38);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.environmentTarget = pmrem.fromScene(room, 0.04);
+    this.scene.environment = this.environmentTarget.texture;
+    this.scene.environmentIntensity = 0.48;
+    room.dispose();
+    pmrem.dispose();
+    this.assets = new AquariumAssets();
+    this.decorField = new DecorField(this.assets);
 
     const save = this.saveSystem.load();
     this.state = new GameState(save);
@@ -62,12 +77,12 @@ export class Game {
     }
 
     this.createLighting();
-    this.world = new AquariumWorld(this.state.activeTank);
+    this.world = new AquariumWorld(this.state.activeTank, this.assets);
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
 
     for (const fishState of this.state.getSnapshot().fish) {
-      const entity = new Fish(FISH_SPECIES[fishState.speciesId], this.state.activeTank, this.rng);
+      const entity = new Fish(FISH_SPECIES[fishState.speciesId], this.state.activeTank, this.rng, this.assets);
       this.fish.push(entity);
       this.scene.add(entity.group);
     }
@@ -123,6 +138,8 @@ export class Game {
     this.foodPellets.dispose();
     this.decorField.dispose();
     this.world.dispose();
+    this.assets.dispose();
+    this.environmentTarget.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
     window.__THREE_GAME_TEST_HOOKS__ = undefined;
@@ -164,6 +181,7 @@ export class Game {
     this.decorField.update(animationElapsed);
 
     const snapshot = this.state.getSnapshot();
+    this.targetedFood.clear();
     for (let index = 0; index < this.fish.length; index += 1) {
       const entity = this.fish[index];
       const fishState = snapshot.fish[index];
@@ -171,6 +189,7 @@ export class Game {
       let nearestFood: FoodPelletState | null = null;
       let nearestDistance = Number.POSITIVE_INFINITY;
       for (const pellet of snapshot.food) {
+        if (this.targetedFood.has(pellet.id)) continue;
         this.pelletPosition.set(pellet.x, pellet.y, pellet.z);
         const distance = entity.group.position.distanceToSquared(this.pelletPosition);
         if (distance < nearestDistance) {
@@ -179,6 +198,7 @@ export class Game {
         }
       }
       const comfortSpeed = 0.55 + fishState.comfort / 100 * 0.45;
+      if (nearestFood) this.targetedFood.add(nearestFood.id);
       const hungerSpeed = fishState.hunger > 85 ? 0.75 : 1;
       entity.setGrowthScale(1 + (species.adultScale - 1) * Math.sqrt(growthProgressFor(fishState)));
       const eatenId = this.reducedMotion && !paused && nearestFood
@@ -304,7 +324,7 @@ export class Game {
     const hemisphere = new THREE.HemisphereLight('#dceade', '#26332c', 1.55);
     this.scene.add(hemisphere);
 
-    const keyLight = new THREE.DirectionalLight('#fff0d2', 3.1);
+    const keyLight = new THREE.DirectionalLight('#fff0d2', 2.8);
     keyLight.position.set(-4, 9, 6);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -318,7 +338,11 @@ export class Game {
     this.keyLight = keyLight;
     this.scene.add(keyLight);
 
-    const aquariumLight = new THREE.SpotLight('#d8f0df', 42, 18, 0.68, 0.75, 2);
+    const fill = new THREE.DirectionalLight('#9fcac5', 0.75);
+    fill.position.set(5, 3, -4);
+    this.scene.add(fill);
+
+    const aquariumLight = new THREE.SpotLight('#d8f0df', 34, 18, 0.68, 0.75, 2);
     aquariumLight.position.set(0, 8, 1);
     aquariumLight.target.position.set(0, 0, 0);
     this.scene.add(aquariumLight, aquariumLight.target);
@@ -327,6 +351,7 @@ export class Game {
   private installTestHooks(): void {
     window.__THREE_GAME_TEST_HOOKS__ = {
       seed: (value: number) => {
+        this.simulationSeed = value;
         this.rng = createSeededRandom(value);
       },
       setState: (name: string) => {
@@ -334,6 +359,7 @@ export class Game {
           throw new Error(`Unknown test state: ${name}`);
         }
         this.screenshotPaused = false;
+        this.rng = createSeededRandom(this.simulationSeed);
         this.state.reset();
         this.state.setPaused(name === 'paused');
         this.setDecorOpen(false);
@@ -406,6 +432,8 @@ export class Game {
     } else {
       this.state.markSaveFailed();
     }
+    this.hud.update(this.state.getSnapshot());
+    this.publishDiagnostics();
   }
 
   private readonly onVisibilityChange = () => {
