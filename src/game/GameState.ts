@@ -10,6 +10,7 @@ import type {
   FoodPelletState,
   GameSnapshot,
   GrowthStage,
+  SavedLayout,
   SaveData,
   TankSaveData,
 } from './types';
@@ -26,10 +27,12 @@ const TANK_IDS = Object.keys(TANKS) as TankId[];
 const STAGES: GrowthStage[] = ['juvenile', 'subadult', 'adult'];
 
 export interface DecorHistoryEntry {
-  action: 'add' | 'move' | 'rotate' | 'remove' | 'substrate';
+  action: 'add' | 'move' | 'rotate' | 'remove' | 'substrate' | 'layout';
   decor?: DecorPlacementState;
   previous?: DecorPlacementState;
   previousSubstrate?: SubstrateKind;
+  nextSubstrate?: SubstrateKind;
+  previousDecor?: DecorPlacementState[];
 }
 
 export const GROWTH_STAGE_LABELS: Record<GrowthStage, string> = {
@@ -130,7 +133,7 @@ export class GameState {
   private collection = createInitialCollection();
   private nextCollectionId = 1;
   private nextFishId = 4;
-  private savedLayouts: Record<TankId, Array<DecorPlacementState[] | null>> = {
+  private savedLayouts: Record<TankId, Array<SavedLayout | null>> = {
     'nano-20': [null, null, null],
     'standard-30': [null, null, null],
     'gallery-60': [null, null, null],
@@ -306,7 +309,7 @@ export class GameState {
   setSubstrate(kind: SubstrateKind): ActionResult {
     const previousSubstrate = this.snapshot.substrate;
     this.snapshot.substrate = kind;
-    this.recordHistory({ action: 'substrate', previousSubstrate });
+    this.recordHistory({ action: 'substrate', previousSubstrate, nextSubstrate: kind });
     return { ok: true };
   }
 
@@ -327,6 +330,9 @@ export class GameState {
       if (decor) decor.rotation = entry.previous.rotation;
     } else if (entry.action === 'substrate' && entry.previousSubstrate) {
       this.snapshot.substrate = entry.previousSubstrate;
+    } else if (entry.action === 'layout' && entry.previousDecor) {
+      this.snapshot.decor = entry.previousDecor.map((d) => ({ ...d }));
+      if (entry.previousSubstrate !== undefined) this.snapshot.substrate = entry.previousSubstrate;
     }
     return { ok: true };
   }
@@ -346,8 +352,20 @@ export class GameState {
     } else if (entry.action === 'rotate' && entry.decor && entry.previous) {
       const decor = this.snapshot.decor.find((d) => d.id === entry.decor!.id);
       if (decor) decor.rotation = entry.decor.rotation;
-    } else if (entry.action === 'substrate' && entry.previousSubstrate) {
-      this.snapshot.substrate = this.snapshot.substrate;
+    } else if (entry.action === 'substrate' && entry.nextSubstrate) {
+      this.snapshot.substrate = entry.nextSubstrate;
+    } else if (entry.action === 'layout' && entry.previousDecor) {
+      const before = this.snapshot.decor;
+      const beforeSubstrate = this.snapshot.substrate;
+      this.snapshot.decor = entry.previousDecor.map((d) => ({ ...d }));
+      if (entry.previousSubstrate !== undefined) this.snapshot.substrate = entry.previousSubstrate;
+      const after = this.snapshot.decor;
+      const afterSubstrate = this.snapshot.substrate;
+      this.snapshot.decor = before;
+      this.snapshot.substrate = beforeSubstrate;
+      this.recordHistory({ action: 'layout', previousDecor: after, previousSubstrate: afterSubstrate });
+      this.snapshot.decor = after;
+      this.snapshot.substrate = afterSubstrate;
     }
     return { ok: true };
   }
@@ -366,6 +384,8 @@ export class GameState {
     if (!template) return { ok: false, reason: 'not-found' };
     const tankLimit = TANK_DECOR_LIMITS[this.activeTankId];
     if (template.decor.length > tankLimit) return { ok: false, reason: 'capacity' };
+    const previousDecor = this.snapshot.decor.map((d) => ({ ...d }));
+    const previousSubstrate = this.snapshot.substrate;
     this.snapshot.decor = [];
     for (const item of template.decor) {
       const validation = this.validatePlacement(this.snapshot, item.x, item.z, item.rotation, item.kind);
@@ -376,13 +396,16 @@ export class GameState {
       });
     }
     this.snapshot.substrate = template.substrate;
-    this.recordHistory({ action: 'add' });
+    this.recordHistory({ action: 'layout', previousDecor, previousSubstrate });
     return { ok: true };
   }
 
   saveLayout(slot: number): ActionResult {
     if (slot < 0 || slot >= 3) return { ok: false, reason: 'not-found' };
-    this.savedLayouts[this.activeTankId][slot] = this.snapshot.decor.map((d) => ({ ...d }));
+    this.savedLayouts[this.activeTankId][slot] = {
+      decor: this.snapshot.decor.map((d) => ({ ...d })),
+      substrate: this.snapshot.substrate,
+    };
     return { ok: true };
   }
 
@@ -391,19 +414,23 @@ export class GameState {
     const layout = this.savedLayouts[this.activeTankId][slot];
     if (!layout) return { ok: false, reason: 'not-found' };
     const tankLimit = TANK_DECOR_LIMITS[this.activeTankId];
-    if (layout.length > tankLimit) return { ok: false, reason: 'capacity' };
-    this.snapshot.decor = layout.map((d) => ({ ...d }));
-    this.recordHistory({ action: 'add' });
+    if (layout.decor.length > tankLimit) return { ok: false, reason: 'capacity' };
+    const previousDecor = this.snapshot.decor.map((d) => ({ ...d }));
+    const previousSubstrate = this.snapshot.substrate;
+    this.snapshot.decor = layout.decor.map((d) => ({ ...d }));
+    this.snapshot.substrate = layout.substrate;
+    this.recordHistory({ action: 'layout', previousDecor, previousSubstrate });
     return { ok: true };
   }
 
   clearDecor(): ActionResult {
+    const previousDecor = this.snapshot.decor.map((d) => ({ ...d }));
     this.snapshot.decor = [];
-    this.recordHistory({ action: 'remove' });
+    this.recordHistory({ action: 'layout', previousDecor });
     return { ok: true };
   }
 
-  getSavedLayouts(): Readonly<Record<TankId, Array<DecorPlacementState[] | null>>> {
+  getSavedLayouts(): Readonly<Record<TankId, Array<SavedLayout | null>>> {
     return this.savedLayouts;
   }
 
@@ -517,6 +544,7 @@ export class GameState {
         }];
       })) as Record<TankId, TankSaveData>,
       collection: cloneCollection(this.collection),
+      layouts: Object.fromEntries(TANK_IDS.map((tankId) => [tankId, this.savedLayouts[tankId].map((layout) => layout ? { decor: layout.decor.map((d) => ({ ...d })), substrate: layout.substrate } : null)])) as Record<TankId, Array<SavedLayout | null>>,
     };
   }
 
@@ -552,6 +580,22 @@ export class GameState {
       ...Object.values(save.tanks).flatMap((tank) => tank.fish.map((fish) => Number(fish.id.match(/(\d+)$/)?.[1] ?? 0))),
       ...save.collection.records.map((record) => Number(record.id.match(/(\d+)$/)?.[1] ?? 0)),
     ) + 1;
+    this.savedLayouts = {
+      'nano-20': [null, null, null],
+      'standard-30': [null, null, null],
+      'gallery-60': [null, null, null],
+    };
+    if (save.layouts) {
+      for (const tankId of TANK_IDS) {
+        const tankLayouts = save.layouts[tankId];
+        if (tankLayouts) {
+          for (let slot = 0; slot < 3; slot += 1) {
+            const layout = tankLayouts[slot];
+            if (layout) this.savedLayouts[tankId][slot] = { decor: layout.decor.map((d) => ({ ...d })), substrate: layout.substrate };
+          }
+        }
+      }
+    }
     for (const tankId of TANK_IDS) {
       const tank = save.tanks[tankId];
       this.tanks[tankId] = {
@@ -623,13 +667,17 @@ export class GameState {
 
   private checkUnlocks(snapshot: MutableGameSnapshot): void {
     const unlocks: DecorKind[] = [];
+    const adultCounts = Object.values(this.tanks).flatMap((tank) => tank.fish).filter((fish) => fish.highestStage === 'adult').length;
     if (Object.values(this.tanks).some((tank) => tank.fish.some((fish) => fish.highestStage !== 'juvenile'))) {
       unlocks.push('driftwood');
     }
-    if (Object.values(this.tanks).some((tank) => tank.fish.some((fish) => fish.highestStage === 'adult'))) {
-      unlocks.push('stone-cave');
-    }
+    if (adultCounts >= 1) unlocks.push('stone-cave');
+    if (adultCounts >= 2) unlocks.push('river-stone');
+    if (adultCounts >= 3) unlocks.push('moss-rock');
+    if (adultCounts >= 5) unlocks.push('fern');
     if (this.collection.discoveredSpecies.length >= 4) unlocks.push('anubias');
+    if (this.collection.discoveredSpecies.length >= 5) unlocks.push('branch-arch');
+    if (this.collection.discoveredSpecies.length >= 6) unlocks.push('anubias-gold');
     for (const kind of unlocks) {
       if (this.collection.unlockedDecor.includes(kind)) continue;
       this.collection.unlockedDecor.push(kind);

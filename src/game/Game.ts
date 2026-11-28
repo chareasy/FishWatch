@@ -489,6 +489,8 @@ export class Game {
       const result = this.state.loadLayout(intent.slot);
       if (result.ok) {
         this.syncDecor();
+        this.world.setSubstrate(this.state.getSnapshot().substrate);
+        this.save();
         this.hud.showFeedback(`布局已从槽位 ${intent.slot + 1} 加载。`);
       } else {
         this.hud.showFeedback('该槽位没有保存的布局。');

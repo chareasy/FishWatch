@@ -104,12 +104,18 @@ export interface TankSaveData {
   waterChangeCooldown: number;
 }
 
+export interface SavedLayout {
+  decor: DecorPlacementState[];
+  substrate: SubstrateKind;
+}
+
 export interface SaveData {
   version: 3;
   savedAt: number;
   activeTankId: TankId;
   tanks: Record<TankId, TankSaveData>;
   collection: CollectionState;
+  layouts?: Record<TankId, Array<SavedLayout | null>>;
 }
 
 export interface ActionResult {

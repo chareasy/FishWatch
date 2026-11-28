@@ -148,8 +148,14 @@ export class DecorField {
   setReducedMotion(enabled: boolean): void {
     this.reducedMotion = enabled;
     if (enabled) {
-      for (const visual of this.visuals.values()) visual.object.rotation.z = 0;
-      if (this.ghost) this.ghost.rotation.z = 0;
+      for (const visual of this.visuals.values()) {
+        visual.object.rotation.z = 0;
+        visual.object.rotation.x = 0;
+      }
+      if (this.ghost) {
+        this.ghost.rotation.z = 0;
+        this.ghost.rotation.x = 0;
+      }
     }
   }
 

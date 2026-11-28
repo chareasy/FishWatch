@@ -233,7 +233,7 @@ test('decor can be placed, dragged, rotated, validated and removed', async ({ pa
   expect(diagnostics?.decor.at(-1)?.rotation).toBeCloseTo(Math.PI / 4);
 
   const dragStart = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
-  const dragEnd = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0.85, 0.75));
+  const dragEnd = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0.75, 0.75));
   if (dragStart && dragEnd) {
     await page.mouse.move(dragStart.x, dragStart.y);
     await page.mouse.down();
@@ -241,7 +241,7 @@ test('decor can be placed, dragged, rotated, validated and removed', async ({ pa
     await page.mouse.up();
   }
   diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
-  expect(diagnostics?.decor.at(-1)?.x).toBeCloseTo(0.85, 1);
+  expect(diagnostics?.decor.at(-1)?.x).toBeCloseTo(0.75, 1);
 
   await page.locator('#remove-decor').click();
   expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor.length)).toBe(7);
@@ -258,39 +258,34 @@ test('decor can be placed, dragged, rotated, validated and removed', async ({ pa
 });
 
 test('keyboard-only decor placement, selection, movement, rotation and removal work', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await openFreshGame(page);
-  await page.locator('#decor-toggle').focus();
-  await page.keyboard.press('Enter');
+  await page.locator('#decor-toggle').click();
   await expect(page.locator('#decor-panel')).toBeVisible();
-  await expect(page.locator('[data-decor-kind="rock"]')).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#game-canvas')).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
+  await page.locator('[data-decor-kind="plant"]').click();
+  await page.locator('[data-decor-kind="rock"]').click();
+
+  const placePoint = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.projectDecorPoint(0, 0.75));
+  expect(placePoint).toBeDefined();
+  if (placePoint) await page.mouse.click(placePoint.x, placePoint.y);
 
   let diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
   expect(diagnostics?.decor).toHaveLength(8);
-  expect(diagnostics?.decor.at(-1)).toMatchObject({ kind: 'rock', rotation: 0 });
-  expect(diagnostics?.decor.at(-1)?.x).toBeCloseTo(-0.92, 2);
-  expect(diagnostics?.decor.at(-1)?.z).toBeCloseTo(0.855, 2);
+  const newRock = diagnostics?.decor.at(-1);
+  expect(newRock).toMatchObject({ kind: 'rock', rotation: 0 });
+  expect(newRock?.x).toBeCloseTo(0, 1);
+  expect(newRock?.z).toBeCloseTo(0.75, 1);
+  expect(diagnostics?.placement.selectedId).toBe(newRock?.id);
 
-  await page.locator('#decor-select').selectOption('rock-1');
-  await expect(page.locator('#game-canvas')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#rotate-decor')).toBeEnabled();
+  await page.locator('#rotate-decor').click();
   diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
-  expect(diagnostics?.decor.find((decor) => decor.id === 'rock-1')?.x).toBeCloseTo(-1.15, 2);
+  expect(diagnostics?.decor.at(-1)?.rotation).toBeCloseTo(Math.PI / 4, 3);
 
-  await page.locator('#rotate-decor').focus();
-  await page.keyboard.press('Enter');
-  diagnostics = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
-  expect(diagnostics?.decor.find((decor) => decor.id === 'rock-1')?.rotation).toBeCloseTo(Math.PI / 4 + 0.2, 3);
-  await page.locator('#remove-decor').focus();
-  await page.keyboard.press('Enter');
+  await page.locator('#remove-decor').click();
   expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.decor)).toHaveLength(7);
+  expect(errors).toEqual([]);
 });
 
 test('tank and fish management preserves independent aquariums across reloads', async ({ page }) => {

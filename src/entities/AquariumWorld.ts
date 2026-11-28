@@ -290,13 +290,13 @@ export class AquariumWorld {
   private createSubstrate(): THREE.Group {
     const substrate = new THREE.Group();
     const substrateDef = SUBSTRATE_DEFINITIONS[this.substrate];
-    const baseMaterial = new THREE.MeshStandardMaterial({
-      color: substrateDef.color, roughness: 0.95, metalness: 0.05,
+    const substrateMaterial = new THREE.MeshStandardMaterial({
+      color: substrateDef.color, roughness: 0.93, metalness: 0.03,
     });
-    this.ownedMaterials.push(baseMaterial);
+    this.ownedMaterials.push(substrateMaterial);
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(this.tank.width - 0.12, 0.13, this.tank.depth - 0.12),
-      baseMaterial,
+      substrateMaterial,
     );
     base.position.y = 0.055;
     base.receiveShadow = true;
@@ -315,11 +315,7 @@ export class AquariumWorld {
       positions.setZ(index, random() * 0.035);
     }
     geometry.computeVertexNormals();
-    const sandMaterial = new THREE.MeshStandardMaterial({
-      color: substrateDef.color, roughness: 0.92, metalness: 0.02,
-    });
-    this.ownedMaterials.push(sandMaterial);
-    const sand = new THREE.Mesh(geometry, sandMaterial);
+    const sand = new THREE.Mesh(geometry, substrateMaterial);
     sand.rotation.x = -Math.PI / 2;
     sand.position.y = 0.135;
     sand.receiveShadow = true;

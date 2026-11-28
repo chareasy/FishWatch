@@ -9,6 +9,7 @@ import type {
   FishState,
   FoodPelletState,
   GrowthStage,
+  SavedLayout,
   SaveData,
   TankSaveData,
 } from './types';
@@ -316,7 +317,7 @@ function isTankSave(value: unknown, tankId: TankId): value is TankSaveData {
     Array.isArray(value.fish) && value.fish.length <= TANKS[tankId].maxFish && value.fish.every(isFish) &&
     Array.isArray(value.food) && value.food.length <= 24 && value.food.every(isFood) &&
     Array.isArray(value.decor) && value.decor.length <= TANK_DECOR_LIMITS[tankId] && value.decor.every(isDecor) &&
-    isSubstrateKind(value.substrate) &&
+    (value.substrate === undefined || isSubstrateKind(value.substrate)) &&
     isNumber(value.waterQuality) && value.waterQuality >= 0 && value.waterQuality <= 100 &&
     isNumber(value.elapsedSeconds) && value.elapsedSeconds >= 0 &&
     isNumber(value.feedCooldown) && value.feedCooldown >= 0 &&
@@ -337,13 +338,28 @@ function isLegacyTankSave(value: unknown, tankId: TankId): value is LegacyTankSa
     isNumber(value.waterChangeCooldown) && value.waterChangeCooldown >= 0;
 }
 
+function isSavedLayout(value: unknown): value is SavedLayout {
+  return isRecord(value) &&
+    Array.isArray(value.decor) && value.decor.every(isDecor) &&
+    isSubstrateKind(value.substrate);
+}
+
 function isSaveData(value: unknown): value is SaveData {
   if (!isRecord(value) || !isRecord(value.tanks) || !isCollection(value.collection)) return false;
   const tanks = value.tanks;
-  return value.version === 3 &&
-    isNumber(value.savedAt) &&
-    isTankId(value.activeTankId) &&
-    TANK_IDS.every((tankId) => isTankSave(tanks[tankId], tankId));
+  if (value.version !== 3 || !isNumber(value.savedAt) || !isTankId(value.activeTankId)) return false;
+  if (!TANK_IDS.every((tankId) => isTankSave(tanks[tankId], tankId))) return false;
+  if (value.layouts !== undefined) {
+    if (!isRecord(value.layouts)) return false;
+    for (const tankId of TANK_IDS) {
+      const tankLayouts = value.layouts[tankId];
+      if (!Array.isArray(tankLayouts) || tankLayouts.length !== 3) return false;
+      for (const layout of tankLayouts) {
+        if (layout !== null && !isSavedLayout(layout)) return false;
+      }
+    }
+  }
+  return true;
 }
 
 function isLegacyV2SaveData(value: unknown): value is LegacyV2SaveData {
