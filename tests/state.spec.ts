@@ -169,7 +169,7 @@ test('six species unlock anubias and removed fish retain their records', () => {
   for (const speciesId of Object.keys(FISH_SPECIES) as Array<keyof typeof FISH_SPECIES>) {
     expect(state.addFish(speciesId).ok).toBe(true);
   }
-  expect(state.getSnapshot().collection.discoveredSpecies).toHaveLength(6);
+  expect(state.getSnapshot().collection.discoveredSpecies).toHaveLength(8);
   expect(state.isDecorUnlocked('anubias')).toBe(true);
 
   const fish = state.getSnapshot().fish[0];
@@ -222,8 +222,8 @@ test('photo collection is bounded and persists after reload', () => {
   }
   const photos = state.getSnapshot().collection.photos;
   expect(photos).toHaveLength(MAX_PHOTOS);
-  expect(photos[0].id).toBe('photo-7');
-  expect(photos[0].name).toBe('水景 07');
+  expect(photos[0].id).toBe('photo-4');
+  expect(photos[0].name).toBe('水景 04');
   expect(state.addPhoto('data:image/png;base64,AAAA')).toBeNull();
   expect(state.addPhoto(`data:image/jpeg;base64,${'A'.repeat(300_000)}`)).toBeNull();
 

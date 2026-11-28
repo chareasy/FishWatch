@@ -9,14 +9,14 @@ import { AquariumWorld } from '../entities/AquariumWorld';
 import { DecorField } from '../entities/DecorField';
 import { Fish } from '../entities/Fish';
 import { FoodPellets } from '../entities/FoodPellets';
-import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTO_IMAGE_LENGTH } from './config';
+import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTO_IMAGE_LENGTH, STAGE_GOALS } from './config';
 import type { DecorKind, FishSpeciesId } from './config';
 import { getDayNightState, type DayNightState } from './DayNightCycle';
 import { GROWTH_STAGE_LABELS, GameState, growthProgressFor, growthScaleFor, growthStageFor } from './GameState';
 import { SaveSystem } from './SaveSystem';
 import { loadPreferences, savePreferences } from './Preferences';
 import type { Preferences } from './Preferences';
-import type { FoodPelletState, GameIntent } from './types';
+import type { FoodPelletState, GameIntent, GameSnapshot } from './types';
 import { CameraRig } from '../systems/CameraRig';
 import { DecorPlacement } from '../systems/DecorPlacement';
 import { Hud } from '../ui/Hud';
@@ -92,6 +92,7 @@ export class Game {
   private audioPaused = false;
   private lastGulpSoundAt = Number.NEGATIVE_INFINITY;
   private settingsOpen = false;
+  private observedResting = new Set<string>();
   private tutorialOpen = false;
   private musicStarted = false;
   private lampOn = true;
@@ -321,6 +322,7 @@ export class Game {
       }
     }
     this.foodPellets.sync(snapshot.food);
+    this.observeRestingFish(snapshot);
     this.observeCollectionEvents();
     this.syncAudioPause();
   }
@@ -800,6 +802,24 @@ export class Game {
       this.hud.showFeedback(`装饰解锁：${DECOR_DEFINITIONS[latest.decorKind].name}。`);
     } else if (latest.type === 'discovery' && latest.speciesId) {
       this.hud.showFeedback(`图鉴新记录：${FISH_SPECIES[latest.speciesId].name}。`);
+    } else if (latest.type === 'achievement' && latest.goalId) {
+      const goal = STAGE_GOALS.find((item) => item.id === latest.goalId);
+      this.hud.showFeedback(`达成目标：${goal?.title ?? '新目标'}，获得${goal?.reward ?? '奖励'}。`);
+    }
+  }
+
+  private observeRestingFish(snapshot: GameSnapshot): void {
+    for (const entity of this.fish) {
+      const fish = snapshot.fish.find((candidate) => candidate.id === entity.fishId);
+      if (!fish) continue;
+      if (entity.isResting) {
+        if (!this.observedResting.has(fish.id)) {
+          this.observedResting.add(fish.id);
+          this.state.addObservation(`${fish.name} 在${FISH_SPECIES[fish.speciesId].name}的偏好区域安静休憩。`, fish.id, fish.speciesId);
+        }
+      } else {
+        this.observedResting.delete(fish.id);
+      }
     }
   }
 

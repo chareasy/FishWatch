@@ -1,8 +1,9 @@
-import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, INITIAL_SUBSTRATE, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, TANKS, TANK_DECOR_LIMITS } from './config';
-import type { DecorKind, FishSpeciesId, SubstrateKind, TankDefinition, TankId } from './config';
+import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, INITIAL_SUBSTRATE, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, STAGE_GOALS, TANKS, TANK_DECOR_LIMITS } from './config';
+import type { DecorKind, FishSpeciesId, StageGoalDefinition, SubstrateKind, TankDefinition, TankId } from './config';
 import type {
   ActionResult,
   AquariumPhoto,
+  CareStats,
   CollectionEvent,
   CollectionState,
   DecorPlacementState,
@@ -10,6 +11,7 @@ import type {
   FoodPelletState,
   GameSnapshot,
   GrowthStage,
+  ObservationRecord,
   SavedLayout,
   SaveData,
   TankSaveData,
@@ -57,7 +59,14 @@ function createInitialCollection(): CollectionState {
     events: [],
     unlockedDecor: [...INITIAL_DECOR_KINDS],
     photos: [],
+    stats: { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 },
+    achievements: [],
+    observations: [],
   };
+}
+
+function cloneObservations(observations: ObservationRecord[]): ObservationRecord[] {
+  return observations.map((observation) => ({ ...observation }));
 }
 
 function cloneCollection(collection: CollectionState): CollectionState {
@@ -67,6 +76,9 @@ function cloneCollection(collection: CollectionState): CollectionState {
     events: collection.events.map((event) => ({ ...event })),
     unlockedDecor: [...collection.unlockedDecor],
     photos: collection.photos.map((photo) => ({ ...photo })),
+    stats: collection.stats ? { ...collection.stats } : { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 },
+    achievements: [...(collection.achievements ?? [])],
+    observations: cloneObservations(collection.observations ?? []),
   };
 }
 
@@ -84,6 +96,22 @@ export function growthProgressFor(fish: FishState): number {
 export function growthScaleFor(fish: FishState): number {
   const species = FISH_SPECIES[fish.speciesId];
   return species.adultScale * (0.62 + 0.38 * Math.pow(growthProgressFor(fish), 0.65));
+}
+
+export function goalProgress(goal: StageGoalDefinition, snapshot: Readonly<GameSnapshot>): { current: number; target: number } {
+  const collection = snapshot.collection;
+  const stats = collection.stats ?? { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 };
+  const current = {
+    fish: collection.records.filter((record) => !record.removed).length,
+    fed: stats.fed,
+    filters: stats.filters,
+    waterChanges: stats.waterChanges,
+    decorPlaced: stats.decorPlaced,
+    adults: collection.records.filter((record) => record.highestStage === 'adult').length,
+    photos: collection.photos.length,
+    species: collection.discoveredSpecies.length,
+  }[goal.metric];
+  return { current: Math.min(current, goal.target), target: goal.target };
 }
 
 function createInitialSnapshot(tankId: TankId, collection: CollectionState): MutableGameSnapshot {
@@ -131,7 +159,9 @@ export class GameState {
   private nextIds: Record<TankId, number>;
   private activeTankId: TankId = 'standard-30';
   private collection = createInitialCollection();
-  private nextCollectionId = 1;
+  private nextPhotoId = 1;
+  private nextObservationId = 1;
+  private nextEventId = 1;
   private nextFishId = 4;
   private savedLayouts: Record<TankId, Array<SavedLayout | null>> = {
     'nano-20': [null, null, null],
@@ -190,6 +220,8 @@ export class GameState {
         maxLifeSeconds: FOOD_LIFETIME,
       });
     }
+    this.ensureStats().fed += 1;
+    this.updateAchievements();
     return { ok: true };
   }
 
@@ -222,6 +254,8 @@ export class GameState {
     this.snapshot.fish.push(fish);
     this.registerFish(fish, this.snapshot, true);
     this.checkUnlocks(this.snapshot);
+    this.updateAchievements();
+    this.addObservation(`加入一条${FISH_SPECIES[speciesId].name}。`, fish.id, speciesId);
     return { ok: true };
   }
 
@@ -245,6 +279,8 @@ export class GameState {
     if (this.snapshot.filterCooldown > 0) return { ok: false, reason: 'cooldown' };
     this.snapshot.filterCooldown = 45;
     this.snapshot.waterQuality = Math.min(100, this.snapshot.waterQuality + 8);
+    this.ensureStats().filters += 1;
+    this.updateAchievements();
     return { ok: true };
   }
 
@@ -253,6 +289,8 @@ export class GameState {
     this.snapshot.waterChangeCooldown = 75;
     this.snapshot.waterQuality = Math.min(100, this.snapshot.waterQuality + 25);
     for (const fish of this.snapshot.fish) fish.comfort = Math.min(100, fish.comfort + 6);
+    this.ensureStats().waterChanges += 1;
+    this.updateAchievements();
     return { ok: true };
   }
 
@@ -271,6 +309,8 @@ export class GameState {
     };
     this.snapshot.decor.push(decor);
     this.recordHistory({ action: 'add', decor: { ...decor } });
+    this.ensureStats().decorPlaced += 1;
+    this.updateAchievements();
     return { ok: true };
   }
 
@@ -459,7 +499,7 @@ export class GameState {
     },
   ): AquariumPhoto | null {
     if (!image.startsWith('data:image/jpeg;base64,') || image.length > MAX_PHOTO_IMAGE_LENGTH) return null;
-    const id = `photo-${this.nextCollectionId++}`;
+    const id = `photo-${this.nextPhotoId++}`;
     const photo: AquariumPhoto = {
       id,
       name: `水景 ${id.split('-').at(-1)?.padStart(2, '0')}`,
@@ -469,6 +509,8 @@ export class GameState {
     };
     this.collection.photos.push(photo);
     if (this.collection.photos.length > MAX_PHOTOS) this.collection.photos.shift();
+    this.ensureStats().photosTaken += 1;
+    this.updateAchievements();
     return photo;
   }
 
@@ -489,7 +531,9 @@ export class GameState {
 
   reset(): void {
     this.collection = createInitialCollection();
-    this.nextCollectionId = 1;
+    this.nextPhotoId = 1;
+    this.nextObservationId = 1;
+    this.nextEventId = 1;
     this.nextFishId = 4;
     this.tanks = Object.fromEntries(
       TANK_IDS.map((tankId) => [tankId, createInitialSnapshot(tankId, this.collection)]),
@@ -570,11 +614,12 @@ export class GameState {
   private restore(save: SaveData): void {
     this.activeTankId = save.activeTankId;
     this.collection = cloneCollection(save.collection);
-    this.nextCollectionId = Math.max(
-      0,
-      ...save.collection.events.map((event) => Number(event.id.match(/(\d+)$/)?.[1] ?? 0)),
-      ...save.collection.photos.map((photo) => Number(photo.id.match(/(\d+)$/)?.[1] ?? 0)),
-    ) + 1;
+    if (!this.collection.stats) this.collection.stats = { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 };
+    if (!this.collection.achievements) this.collection.achievements = [];
+    if (!this.collection.observations) this.collection.observations = [];
+    this.nextObservationId = Math.max(1, ...(save.collection.observations ?? []).map((observation) => Number(observation.id.match(/(\d+)$/)?.[1] ?? 0))) + 1;
+    this.nextEventId = Math.max(1, ...save.collection.events.map((event) => Number(event.id.match(/(\d+)$/)?.[1] ?? 0))) + 1;
+    this.nextPhotoId = Math.max(1, ...save.collection.photos.map((photo) => Number(photo.id.match(/(\d+)$/)?.[1] ?? 0))) + 1;
     this.nextFishId = Math.max(
       3,
       ...Object.values(save.tanks).flatMap((tank) => tank.fish.map((fish) => Number(fish.id.match(/(\d+)$/)?.[1] ?? 0))),
@@ -615,6 +660,7 @@ export class GameState {
       for (const fish of this.tanks[tankId].fish) this.registerFish(fish, this.tanks[tankId], false);
       this.checkUnlocks(this.tanks[tankId]);
     }
+    this.updateAchievements();
   }
 
   private registerFish(fish: FishState, snapshot: MutableGameSnapshot, emitEvents: boolean): void {
@@ -644,6 +690,7 @@ export class GameState {
     if (emitEvents && !this.collection.discoveredSpecies.includes(fish.speciesId)) {
       this.collection.discoveredSpecies.push(fish.speciesId);
       this.addEvent({ type: 'discovery', tankId: snapshot.activeTankId, fishId: fish.id, speciesId: fish.speciesId });
+      this.addObservation(`首次发现 ${FISH_SPECIES[fish.speciesId].name}。`, fish.id, fish.speciesId);
     }
   }
 
@@ -659,10 +706,12 @@ export class GameState {
         type: 'growth', tankId: snapshot.activeTankId, fishId: fish.id,
         speciesId: fish.speciesId, stage: reached,
       });
+      this.addObservation(`${FISH_SPECIES[fish.speciesId].name} 已成长到${GROWTH_STAGE_LABELS[reached]}阶段。`, fish.id, fish.speciesId);
     }
     const record = this.collection.records.find((candidate) => candidate.id === fish.id);
     if (record) record.highestStage = fish.highestStage;
     this.checkUnlocks(snapshot);
+    this.updateAchievements();
   }
 
   private checkUnlocks(snapshot: MutableGameSnapshot): void {
@@ -688,10 +737,59 @@ export class GameState {
   private addEvent(event: Omit<CollectionEvent, 'id' | 'createdAt'>): void {
     this.collection.events.push({
       ...event,
-      id: `event-${this.nextCollectionId++}`,
+      id: `event-${this.nextEventId++}`,
       createdAt: Date.now(),
     });
     if (this.collection.events.length > MAX_EVENTS) this.collection.events.shift();
+  }
+
+  addObservation(text: string, fishId?: string, speciesId?: FishSpeciesId): void {
+    if (!this.collection.observations) this.collection.observations = [];
+    if (this.collection.observations.some((observation) => observation.text === text && observation.fishId === fishId)) return;
+    this.collection.observations.push({
+      id: `observation-${this.nextObservationId++}`,
+      text,
+      tankId: this.activeTankId,
+      fishId,
+      speciesId,
+      createdAt: Date.now(),
+    });
+    if (this.collection.observations.length > 50) this.collection.observations.shift();
+  }
+
+  private ensureStats(): CareStats {
+    if (!this.collection.stats) {
+      this.collection.stats = { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 };
+    }
+    return this.collection.stats;
+  }
+
+  private unlockDecor(kind: DecorKind, hint: string): void {
+    if (this.collection.unlockedDecor.includes(kind)) return;
+    this.collection.unlockedDecor.push(kind);
+    this.addEvent({ type: 'unlock', tankId: this.snapshot.activeTankId, decorKind: kind });
+    this.addObservation(`解锁装饰：${DECOR_DEFINITIONS[kind].name}（${hint}）。`);
+  }
+
+  private syncAchievementRewards(): void {
+    const achievements = this.collection.achievements ?? [];
+    if (achievements.includes('decor-practice')) this.unlockDecor('red-rock', '造景练习');
+    if (achievements.includes('photo-keeper')) this.unlockDecor('hairgrass', '水景收藏');
+  }
+
+  private updateAchievements(): void {
+    if (!this.collection.achievements) this.collection.achievements = [];
+    if (!this.collection.observations) this.collection.observations = [];
+    this.ensureStats();
+    for (const goal of STAGE_GOALS) {
+      if (this.collection.achievements.includes(goal.id)) continue;
+      if (goalProgress(goal, this.snapshot).current >= goal.target) {
+        this.collection.achievements.push(goal.id);
+        this.addEvent({ type: 'achievement', tankId: this.snapshot.activeTankId, goalId: goal.id });
+        this.addObservation(`达成目标「${goal.title}」，获得${goal.reward}。`);
+      }
+    }
+    this.syncAchievementRewards();
   }
 
   private trimRecords(): void {

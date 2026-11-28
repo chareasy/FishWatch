@@ -94,7 +94,7 @@ test('fish rest naturally, wake automatically and interrupt rest to feed', async
           bottomRest = { id: fish.id, y: fish.position.y };
         }
       }
-      if (seen.size === 6 && bottomRest) break;
+      if (seen.size === 8 && bottomRest) break;
     }
     return { seen: [...seen], bottomRest };
   });
@@ -106,6 +106,8 @@ test('fish rest naturally, wake automatically and interrupt rest to feed', async
     'rummy-nose-tetra',
     'blue-eye-rasbora',
     'peppered-corydoras',
+    'cherry-barb',
+    'honey-gourami',
   ].sort());
   expect(observed.bottomRest).not.toBeNull();
 

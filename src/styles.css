@@ -2133,6 +2133,168 @@ h1 {
   }
 }
 
+.goals-list,
+.observations-list {
+  display: grid;
+  gap: 8px;
+}
+
+.goal-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(209, 229, 210, 0.04);
+}
+
+.goal-card.complete {
+  border-color: #a9c8a1;
+  background: rgba(169, 200, 161, 0.08);
+}
+
+.goal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.goal-heading strong {
+  color: #dce8d6;
+  font-size: 0.78rem;
+}
+
+.goal-badge {
+  color: var(--muted);
+  font-size: 0.62rem;
+}
+
+.goal-card.complete .goal-badge {
+  color: #a9c8a1;
+}
+
+.goal-description {
+  margin: 6px 0 8px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.goal-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-progress-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(209, 229, 210, 0.12);
+  overflow: hidden;
+}
+
+.goal-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #9fcac5, #c4dda9);
+  transform-origin: left center;
+  transition: transform 240ms ease;
+}
+
+.goal-progress-value {
+  color: var(--ink);
+  font-size: 0.64rem;
+}
+
+.goal-reward {
+  display: block;
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 0.62rem;
+}
+
+.tanks-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.tank-showcase-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(209, 229, 210, 0.04);
+}
+
+.tank-showcase-card strong {
+  display: block;
+  color: #dce8d6;
+  font-size: 0.78rem;
+  margin-bottom: 2px;
+}
+
+.tank-showcase-capacity {
+  display: block;
+  color: var(--muted);
+  font-size: 0.62rem;
+  margin-bottom: 6px;
+}
+
+.tank-showcase-stats {
+  color: var(--ink);
+  font-size: 0.68rem;
+}
+
+.tank-showcase-progress {
+  display: block;
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 0.62rem;
+}
+
+.tank-showcase-summary {
+  grid-column: 1 / -1;
+  border-color: #a9c8a1;
+}
+
+.observation-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(209, 229, 210, 0.03);
+}
+
+.observation-marker {
+  color: #a9c8a1;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.observation-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.observation-copy strong {
+  color: var(--ink);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.observation-copy time {
+  color: var(--faint);
+  font-size: 0.6rem;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .tanks-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-height: 640px) {
   .game-header {
     top: max(10px, env(safe-area-inset-top));

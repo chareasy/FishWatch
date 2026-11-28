@@ -73,6 +73,8 @@ export const PROP_ASSETS: PropAsset[] = [
   { id: 'fern', name: '水蕨', description: '更展开的叶片轮廓，用于丰富后景层次。', tags: ['水草', '已接入'], gameplayReady: true },
   { id: 'anubias-gold', name: '金纹水榕', description: '带金色叶脉的水榕变体，适合小面积点缀。', tags: ['水草', '已接入'], gameplayReady: true },
   { id: 'river-stone', name: '扁河石', description: '低矮圆润的河石，适合底床路径与浅水区。', tags: ['硬景', '已接入'], gameplayReady: true },
+  { id: 'red-rock', name: '红纹石', description: '完成造景目标后解锁的暖色主石。', tags: ['硬景', '成就奖励'], gameplayReady: true },
+  { id: 'hairgrass', name: '细叶草', description: '完成收藏目标后解锁的细叶后景草。', tags: ['水草', '成就奖励'], gameplayReady: true },
 ];
 
 export interface FishAsset {

@@ -184,6 +184,22 @@ function scaleTexture(speciesId: FishSpeciesId): THREE.CanvasTexture {
     } else if (speciesId === 'blue-eye-rasbora') {
       context.fillStyle = 'rgba(207,182,104,0.42)';
       context.fillRect(0, height * 0.46, width, height * 0.08);
+    } else if (speciesId === 'cherry-barb') {
+      context.fillStyle = 'rgba(202,74,61,0.62)';
+      context.fillRect(0, height * 0.56, width, height * 0.13);
+      for (let x = 20; x < width; x += 72) {
+        context.fillStyle = 'rgba(226,102,78,0.5)';
+        context.beginPath();
+        context.arc(x, height * 0.34, 7, 0, Math.PI * 2);
+        context.fill();
+      }
+    } else if (speciesId === 'honey-gourami') {
+      for (let x = 0; x < width; x += 64) {
+        context.fillStyle = 'rgba(232,190,105,0.24)';
+        context.fillRect(x, 0, 12, height);
+      }
+      context.fillStyle = 'rgba(126,82,56,0.32)';
+      context.fillRect(0, height * 0.7, width, height * 0.08);
     } else if (speciesId === 'peppered-corydoras') {
       for (let index = 0; index < 150; index += 1) {
         context.fillStyle = `rgba(38,43,36,${0.2 + random() * 0.38})`;
@@ -324,6 +340,14 @@ export class AquariumAssets {
     bumpMap: this.rockBump,
     bumpScale: 0.085,
     roughness: 0.84,
+  }));
+  readonly redRock = this.material(new THREE.MeshStandardMaterial({
+    map: this.rockMap,
+    bumpMap: this.rockBump,
+    bumpScale: 0.06,
+    color: '#a36c5a',
+    roughness: 0.92,
+    vertexColors: true,
   }));
   readonly ceramic = this.material(new THREE.MeshPhysicalMaterial({
     color: '#d8d1b8',

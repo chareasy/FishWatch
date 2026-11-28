@@ -1,6 +1,7 @@
-import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, SUBSTRATE_DEFINITIONS, TANKS, TANK_DECOR_LIMITS } from '../game/config';
+import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, STAGE_GOALS, SUBSTRATE_DEFINITIONS, TANKS, TANK_DECOR_LIMITS } from '../game/config';
 import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from '../game/config';
-import { GROWTH_STAGE_LABELS, growthProgressFor, growthStageFor } from '../game/GameState';
+import { GROWTH_STAGE_LABELS, goalProgress, growthProgressFor, growthStageFor } from '../game/GameState';
+import { fishTrait } from '../game/Traits';
 import { getDayNightState } from '../game/DayNightCycle';
 import type { AudioPreferences } from '../game/Preferences';
 import type { CollectionEvent, CollectionTab, GameIntent, GameSnapshot } from '../game/types';
@@ -122,6 +123,9 @@ export class Hud {
   private readonly speciesGrid = this.getElement('#species-grid');
   private readonly eventList = this.getElement('#event-list');
   private readonly photoGrid = this.getElement('#photo-grid');
+  private readonly goalsList = this.getElement('#goals-list');
+  private readonly tanksGrid = this.getElement('#tanks-grid');
+  private readonly observationsList = this.getElement('#observations-list');
   private readonly collectionTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-collection-tab]'));
   private readonly photoControls = this.getElement('#photo-controls');
   private readonly capturePhotoButton = this.getElement<HTMLButtonElement>('#capture-photo');
@@ -152,6 +156,9 @@ export class Hud {
   private speciesCollectionSignature: string | null = null;
   private eventCollectionSignature: string | null = null;
   private photoCollectionSignature: string | null = null;
+  private goalsCollectionSignature: string | null = null;
+  private tanksCollectionSignature: string | null = null;
+  private observationsCollectionSignature: string | null = null;
 
   constructor(private readonly onIntent: (intent: GameIntent) => void) {
     this.getElement('#reset-camera').addEventListener('click', this.onResetCamera);
@@ -766,7 +773,7 @@ export class Hud {
 
   private syncCollection(snapshot: Readonly<GameSnapshot>): void {
     const collection = snapshot.collection;
-    this.collectionSummary.textContent = `已发现 ${collection.discoveredSpecies.length} / ${Object.keys(FISH_SPECIES).length} 种鱼 · ${collection.records.length} 条个体记录 · ${collection.photos.length} / ${MAX_PHOTOS} 张照片`;
+    this.collectionSummary.textContent = `已发现 ${collection.discoveredSpecies.length} / ${Object.keys(FISH_SPECIES).length} 种鱼 · ${collection.records.length} 条个体记录 · ${collection.achievements?.length ?? 0} / ${STAGE_GOALS.length} 个目标 · ${collection.photos.length} / ${MAX_PHOTOS} 张照片`;
     const speciesSignature = [
       collection.discoveredSpecies.join(','),
       collection.records.map((record) => `${record.id}:${record.highestStage}:${Math.floor(record.ageSeconds / 10)}:${Math.round(record.health / 2)}:${Math.round(record.comfort / 2)}:${record.removed}`).join(','),
@@ -785,6 +792,27 @@ export class Hud {
     if (photoSignature !== this.photoCollectionSignature) {
       this.photoCollectionSignature = photoSignature;
       this.renderPhotoCollection(snapshot);
+    }
+    const goalsSignature = [
+      collection.achievements?.join(',') ?? '',
+      Object.values(collection.stats ?? {}).join(':'),
+    ].join('|');
+    if (goalsSignature !== this.goalsCollectionSignature) {
+      this.goalsCollectionSignature = goalsSignature;
+      this.renderGoalsCollection(snapshot);
+    }
+    const tanksSignature = [
+      collection.records.map((record) => `${record.tankId}:${record.speciesId}:${record.highestStage}`).join(','),
+      collection.photos.map((photo) => `${photo.tankId}:${photo.id}`).join(','),
+    ].join('|');
+    if (tanksSignature !== this.tanksCollectionSignature) {
+      this.tanksCollectionSignature = tanksSignature;
+      this.renderTanksCollection(snapshot);
+    }
+    const observationsSignature = (collection.observations ?? []).map((observation) => observation.id).join(',');
+    if (observationsSignature !== this.observationsCollectionSignature) {
+      this.observationsCollectionSignature = observationsSignature;
+      this.renderObservationsCollection(snapshot);
     }
   }
 
@@ -812,6 +840,7 @@ export class Hud {
           row.append(
             element('strong', '', record.name),
             element('span', '', GROWTH_STAGE_LABELS[record.highestStage]),
+            element('small', '', `${fishTrait(record.speciesId, record.id).title} · ${fishTrait(record.speciesId, record.id).detail}`),
             element('small', '', `年龄 ${this.formatDuration(record.ageSeconds)} · 健康 ${Math.round(record.health)} · 舒适 ${Math.round(record.comfort)}${record.removed ? ' · 已移出' : ''}`),
           );
           recordList.append(row);
@@ -819,6 +848,71 @@ export class Hud {
       }
       card.append(swatch, heading, description, detail, recordList);
       this.speciesGrid.append(card);
+    }
+  }
+
+  private renderGoalsCollection(snapshot: Readonly<GameSnapshot>): void {
+    const collection = snapshot.collection;
+    const achievements = new Set(collection.achievements ?? []);
+    this.goalsList.replaceChildren();
+    for (const goal of STAGE_GOALS) {
+      const progress = goalProgress(goal, snapshot);
+      const card = element('article', `goal-card${achievements.has(goal.id) ? ' complete' : ''}`);
+      const heading = element('div', 'goal-heading');
+      heading.append(element('strong', '', goal.title), element('span', 'goal-badge', achievements.has(goal.id) ? '已完成' : '进行中'));
+      const description = element('p', 'goal-description', goal.description);
+      const progressRow = element('div', 'goal-progress-row');
+      const track = element('div', 'goal-progress-track');
+      const fill = element('span', 'goal-progress-fill');
+      track.append(fill);
+      fill.style.transform = `scaleX(${progress.target === 0 ? 1 : progress.current / progress.target})`;
+      const value = element('span', 'goal-progress-value', `${progress.current} / ${progress.target}`);
+      progressRow.append(track, value);
+      const reward = element('small', 'goal-reward', `奖励：${goal.reward}`);
+      card.append(heading, description, progressRow, reward);
+      this.goalsList.append(card);
+    }
+  }
+
+  private renderTanksCollection(snapshot: Readonly<GameSnapshot>): void {
+    const collection = snapshot.collection;
+    this.tanksGrid.replaceChildren();
+    for (const tank of Object.values(TANKS)) {
+      const records = collection.records.filter((record) => record.tankId === tank.id);
+      const photos = collection.photos.filter((photo) => photo.tankId === tank.id);
+      const card = element('article', 'tank-showcase-card');
+      card.append(
+        element('strong', '', tank.name),
+        element('span', 'tank-showcase-capacity', `${tank.capacityLiters}L · 最多 ${tank.maxFish} 条鱼`),
+        element('div', 'tank-showcase-stats', `鱼儿 ${records.filter((record) => !record.removed).length} / ${tank.maxFish} · 造景 ${snapshot.activeTankId === tank.id ? snapshot.decor.length : 0} · 照片 ${photos.length}`),
+        element('small', 'tank-showcase-progress', `个体记录 ${records.length} · 成鱼 ${records.filter((record) => record.highestStage === 'adult').length}`),
+      );
+      this.tanksGrid.append(card);
+    }
+    const summary = element('article', 'tank-showcase-card tank-showcase-summary');
+    summary.append(
+      element('strong', '', '长期收藏进度'),
+      element('span', 'tank-showcase-capacity', `${collection.discoveredSpecies.length} / ${Object.keys(FISH_SPECIES).length} 种鱼 · ${collection.achievements?.length ?? 0} / ${STAGE_GOALS.length} 个目标`),
+      element('div', 'tank-showcase-stats', `照片 ${collection.photos.length} / ${MAX_PHOTOS} · 解锁装饰 ${collection.unlockedDecor.length} / ${Object.keys(DECOR_DEFINITIONS).length}`),
+      element('small', 'tank-showcase-progress', `成长事件 ${collection.events.length} · 观察记录 ${collection.observations?.length ?? 0}`),
+    );
+    this.tanksGrid.append(summary);
+  }
+
+  private renderObservationsCollection(snapshot: Readonly<GameSnapshot>): void {
+    const collection = snapshot.collection;
+    const observations = [...(collection.observations ?? [])].reverse();
+    this.observationsList.replaceChildren();
+    if (observations.length === 0) {
+      this.observationsList.append(element('p', 'empty-message', '还没有观察记录。鱼儿成长、休息或达成目标后，这里会留下记录。'));
+      return;
+    }
+    for (const observation of observations) {
+      const row = element('article', 'observation-row');
+      const copy = element('div', 'observation-copy');
+      copy.append(element('strong', '', observation.text), element('time', '', this.formatEventTime(observation.createdAt)));
+      row.append(element('span', 'observation-marker', '•'), copy);
+      this.observationsList.append(row);
     }
   }
 
@@ -892,6 +986,10 @@ export class Hud {
     const tank = TANKS[event.tankId].name;
     if (event.type === 'unlock' && event.decorKind) {
       return { title: `解锁装饰 · ${DECOR_DEFINITIONS[event.decorKind].name}`, detail: `${tank} · ${DECOR_DEFINITIONS[event.decorKind].unlockHint}` };
+    }
+    if (event.type === 'achievement' && event.goalId) {
+      const goal = STAGE_GOALS.find((item) => item.id === event.goalId);
+      return { title: `达成目标 · ${goal?.title ?? '新目标'}`, detail: `${tank} · 奖励 ${goal?.reward ?? '新装饰'}` };
     }
     const species = event.speciesId ? FISH_SPECIES[event.speciesId].name : '鱼儿';
     if (event.type === 'growth' && event.stage) {

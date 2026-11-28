@@ -48,7 +48,9 @@ export type FishSpeciesId =
   | 'neon-tetra'
   | 'rummy-nose-tetra'
   | 'blue-eye-rasbora'
-  | 'peppered-corydoras';
+  | 'peppered-corydoras'
+  | 'cherry-barb'
+  | 'honey-gourami';
 
 export type FishShape = 'guppy' | 'danio' | 'tetra' | 'rasbora' | 'corydoras';
 export type FishBehavior = 'calm' | 'schooling' | 'shy' | 'bottom';
@@ -117,11 +119,27 @@ export const FISH_SPECIES: Record<FishSpeciesId, FishSpeciesDefinition> = {
     speed: 0.38, growthSeconds: 660, adultScale: 1.13, baseScale: 0.9,
     shape: 'corydoras', behavior: 'bottom',
   },
+  'cherry-barb': {
+    id: 'cherry-barb',
+    name: '樱桃灯鱼',
+    description: '小巧活泼的群游灯鱼，成熟后呈现温暖的樱桃红色。',
+    bodyColor: '#b98472', finColor: '#8f5f52', accentColor: '#d76d58',
+    speed: 0.59, growthSeconds: 500, adultScale: 1.05, baseScale: 0.82,
+    shape: 'tetra', behavior: 'schooling',
+  },
+  'honey-gourami': {
+    id: 'honey-gourami',
+    name: '蜜桃丝足鱼',
+    description: '性情温和的丝足鱼，细长腹鳍轻轻摆动，喜欢在中层巡游。',
+    bodyColor: '#c2a172', finColor: '#a96e56', accentColor: '#e0b66a',
+    speed: 0.42, growthSeconds: 620, adultScale: 1.2, baseScale: 0.95,
+    shape: 'guppy', behavior: 'calm',
+  },
 };
 
 export const INITIAL_SPECIES: FishSpeciesId[] = ['guppy', 'zebra-danio', 'neon-tetra'];
 
-export type DecorKind = 'rock' | 'driftwood' | 'plant' | 'stone-cave' | 'anubias' | 'moss-rock' | 'branch-arch' | 'fern' | 'anubias-gold' | 'river-stone';
+export type DecorKind = 'rock' | 'driftwood' | 'plant' | 'stone-cave' | 'anubias' | 'moss-rock' | 'branch-arch' | 'fern' | 'anubias-gold' | 'river-stone' | 'red-rock' | 'hairgrass';
 
 export interface DecorDefinition {
   name: string;
@@ -144,6 +162,8 @@ export const DECOR_DEFINITIONS: Record<DecorKind, DecorDefinition> = {
   fern: { name: '水蕨', width: 0.7, depth: 0.6, height: 1.3, color: '#5f8250', unlockHint: '养出 5 条成鱼', layer: 'background' },
   'anubias-gold': { name: '金纹水榕', width: 0.55, depth: 0.45, height: 0.72, color: '#7a8a50', unlockHint: '发现 6 种鱼', layer: 'foreground' },
   'river-stone': { name: '扁河石', width: 0.78, depth: 0.52, height: 0.24, color: '#8a8578', unlockHint: '养出 2 条成鱼', layer: 'foreground' },
+  'red-rock': { name: '红纹石', width: 0.68, depth: 0.5, height: 0.46, color: '#8e6455', unlockHint: '完成「造景练习」目标', layer: 'foreground' },
+  hairgrass: { name: '细叶草', width: 0.55, depth: 0.42, height: 1.05, color: '#76915b', unlockHint: '完成「水景收藏」目标', layer: 'background' },
 };
 
 export const INITIAL_DECOR_KINDS: DecorKind[] = ['rock', 'plant'];
@@ -248,7 +268,59 @@ export const AQUASCAPE_TEMPLATES: AquascapeTemplate[] = [
       { kind: 'plant', x: 1.8, z: -0.8, rotation: 0 },
     ],
   },
+  {
+    id: 'red-stone-bank',
+    name: '赤石浅滩',
+    description: '红纹石沿底砂铺成浅滩，细叶草在后景形成柔和遮挡。',
+    substrate: 'sand',
+    decor: [
+      { kind: 'red-rock', x: -1.6, z: -0.2, rotation: 0.3 },
+      { kind: 'red-rock', x: -1.2, z: 0.1, rotation: 1.4 },
+      { kind: 'red-rock', x: 1.3, z: -0.3, rotation: 0.8 },
+      { kind: 'hairgrass', x: -2.1, z: -0.8, rotation: 0 },
+      { kind: 'hairgrass', x: 1.8, z: -0.7, rotation: 0 },
+      { kind: 'river-stone', x: 0, z: 0.5, rotation: 0.6 },
+      { kind: 'river-stone', x: 0.7, z: 0.4, rotation: 1.2 },
+    ],
+  },
+  {
+    id: 'soft-meadow',
+    name: '柔光草庭',
+    description: '细叶草与水榕围出安静的绿色庭院，适合观察羞怯鱼。',
+    substrate: 'soil',
+    decor: [
+      { kind: 'hairgrass', x: -2.1, z: -0.9, rotation: 0 },
+      { kind: 'hairgrass', x: -1.5, z: -1.0, rotation: 0 },
+      { kind: 'hairgrass', x: 1.5, z: -0.9, rotation: 0 },
+      { kind: 'hairgrass', x: 2.1, z: -0.8, rotation: 0 },
+      { kind: 'anubias', x: -0.7, z: -0.3, rotation: 0.3 },
+      { kind: 'anubias', x: 0.8, z: -0.2, rotation: 0.7 },
+      { kind: 'river-stone', x: -0.4, z: 0.5, rotation: 0.5 },
+      { kind: 'river-stone', x: 0.5, z: 0.4, rotation: 1.1 },
+    ],
+  },
 ];
+export type StageGoalMetric = 'fish' | 'fed' | 'filters' | 'waterChanges' | 'decorPlaced' | 'adults' | 'photos' | 'species';
+
+export interface StageGoalDefinition {
+  id: string;
+  title: string;
+  description: string;
+  metric: StageGoalMetric;
+  target: number;
+  reward: string;
+}
+
+export const STAGE_GOALS: StageGoalDefinition[] = [
+  { id: 'first-fish', title: '初来乍到', description: '选择一种鱼，让第一口水景住进居民。', metric: 'fish', target: 1, reward: '成长观察家' },
+  { id: 'regular-feeding', title: '规律投喂', description: '累计投喂 5 次，观察鱼儿聚会。', metric: 'fed', target: 5, reward: '安心养护' },
+  { id: 'clear-water', title: '清爽水质', description: '完成 2 次换水，让水景保持舒适。', metric: 'waterChanges', target: 2, reward: '赤石浅滩主题' },
+  { id: 'decor-practice', title: '造景练习', description: '累计放置 5 件造景素材。', metric: 'decorPlaced', target: 5, reward: '红纹石' },
+  { id: 'first-adult', title: '观察成长', description: '养出 1 条成鱼。', metric: 'adults', target: 1, reward: '细叶草' },
+  { id: 'photo-keeper', title: '水景收藏', description: '收藏 2 张水景照片。', metric: 'photos', target: 2, reward: '柔光草庭主题' },
+  { id: 'species-collector', title: '鱼类收藏家', description: '发现 6 种不同的鱼。', metric: 'species', target: 6, reward: '水景收藏家' },
+];
+
 export const MAX_PHOTOS = 8;
 export const MAX_PHOTO_IMAGE_LENGTH = 260_000;
 

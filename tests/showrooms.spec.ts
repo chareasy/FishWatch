@@ -29,10 +29,10 @@ interface ShowroomWindow extends Window {
 
 const routes = [
   { id: 'mats', title: '材质墙', count: 15, secondId: 'rock' },
-  { id: 'props', title: '装饰陈列', count: 10, secondId: 'driftwood' },
+  { id: 'props', title: '装饰陈列', count: 12, secondId: 'driftwood' },
   { id: 'fx', title: '水景特效', count: 6, secondId: 'feeding-shower' },
   { id: 'render', title: '画质预设', count: 4, secondId: 'balanced' },
-  { id: 'fish', title: '鱼类图库', count: 6, secondId: 'zebra-danio' },
+  { id: 'fish', title: '鱼类图库', count: 8, secondId: 'zebra-danio' },
   { id: 'aquarium', title: '鱼缸类型', count: 3, secondId: 'standard-30' },
 ] as const;
 

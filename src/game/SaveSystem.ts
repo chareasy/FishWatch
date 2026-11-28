@@ -2,6 +2,7 @@ import { DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR_KINDS, INITIAL_SUBSTRATE
 import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from './config';
 import type {
   AquariumPhoto,
+  CareStats,
   CollectionEvent,
   CollectionState,
   DecorPlacementState,
@@ -9,6 +10,7 @@ import type {
   FishState,
   FoodPelletState,
   GrowthStage,
+  ObservationRecord,
   SavedLayout,
   SaveData,
   TankSaveData,
@@ -125,6 +127,9 @@ function migrateV2Save(save: LegacyV2SaveData): SaveData {
     events: [],
     unlockedDecor: [...INITIAL_DECOR_KINDS],
     photos: [],
+    stats: { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 },
+    achievements: [],
+    observations: [],
   };
   const nameCounts = new Map<FishSpeciesId, number>();
   const usedFishIds = new Set<string>();
@@ -261,6 +266,22 @@ function isDecor(value: unknown): value is DecorPlacementState {
     isNumber(value.x) && isNumber(value.z) && isNumber(value.rotation);
 }
 
+function isCareStats(value: unknown): value is CareStats {
+  return isRecord(value) &&
+    isNumber(value.fed) && isNumber(value.filters) && isNumber(value.waterChanges) &&
+    isNumber(value.decorPlaced) && isNumber(value.photosTaken);
+}
+
+function isObservation(value: unknown): value is ObservationRecord {
+  return isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.text === 'string' &&
+    isTankId(value.tankId) &&
+    isNumber(value.createdAt) &&
+    (value.fishId === undefined || typeof value.fishId === 'string') &&
+    (value.speciesId === undefined || isSpeciesId(value.speciesId));
+}
+
 function isLegacyDecor(value: unknown): value is DecorPlacementState {
   return isDecor(value) && LEGACY_DECOR_KINDS.includes(value.kind);
 }
@@ -282,8 +303,9 @@ function isCollectionEvent(value: unknown): value is CollectionEvent {
   if (!isRecord(value) || typeof value.id !== 'string' || !isNumber(value.createdAt) || value.createdAt < 0) {
     return false;
   }
-  if (!['discovery', 'growth', 'unlock'].includes(String(value.type)) || !isTankId(value.tankId)) return false;
+  if (!['discovery', 'growth', 'unlock', 'achievement'].includes(String(value.type)) || !isTankId(value.tankId)) return false;
   if (value.type === 'unlock') return isDecorKind(value.decorKind);
+  if (value.type === 'achievement') return typeof value.goalId === 'string';
   if (!isSpeciesId(value.speciesId) || typeof value.fishId !== 'string') return false;
   return value.type === 'discovery' || isStage(value.stage);
 }
@@ -309,7 +331,10 @@ function isCollection(value: unknown): value is CollectionState {
     Array.isArray(value.events) && value.events.length <= 80 && value.events.every(isCollectionEvent) &&
     Array.isArray(value.unlockedDecor) && value.unlockedDecor.every(isDecorKind) &&
     new Set(value.unlockedDecor).size === value.unlockedDecor.length &&
-    Array.isArray(value.photos) && value.photos.length <= MAX_PHOTOS && value.photos.every(isPhoto);
+    Array.isArray(value.photos) && value.photos.length <= MAX_PHOTOS && value.photos.every(isPhoto) &&
+    (value.stats === undefined || isCareStats(value.stats)) &&
+    (value.achievements === undefined || (Array.isArray(value.achievements) && value.achievements.every((item) => typeof item === 'string'))) &&
+    (value.observations === undefined || (Array.isArray(value.observations) && value.observations.every(isObservation)));
 }
 
 function isTankSave(value: unknown, tankId: TankId): value is TankSaveData {

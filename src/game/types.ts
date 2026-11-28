@@ -1,7 +1,7 @@
 import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from './config';
 
 export type GrowthStage = 'juvenile' | 'subadult' | 'adult';
-export type CollectionTab = 'species' | 'events' | 'photos';
+export type CollectionTab = 'species' | 'events' | 'photos' | 'goals' | 'tanks' | 'observations';
 
 export interface FishState {
   id: string;
@@ -47,13 +47,14 @@ export interface FishRecord {
 
 export interface CollectionEvent {
   id: string;
-  type: 'discovery' | 'growth' | 'unlock';
+  type: 'discovery' | 'growth' | 'unlock' | 'achievement';
   createdAt: number;
   tankId: TankId;
   fishId?: string;
   speciesId?: FishSpeciesId;
   stage?: GrowthStage;
   decorKind?: DecorKind;
+  goalId?: string;
 }
 
 export interface AquariumPhoto {
@@ -66,12 +67,32 @@ export interface AquariumPhoto {
   fishCount: number;
 }
 
+export interface CareStats {
+  fed: number;
+  filters: number;
+  waterChanges: number;
+  decorPlaced: number;
+  photosTaken: number;
+}
+
+export interface ObservationRecord {
+  id: string;
+  text: string;
+  tankId: TankId;
+  fishId?: string;
+  speciesId?: FishSpeciesId;
+  createdAt: number;
+}
+
 export interface CollectionState {
   discoveredSpecies: FishSpeciesId[];
   records: FishRecord[];
   events: CollectionEvent[];
   unlockedDecor: DecorKind[];
   photos: AquariumPhoto[];
+  stats?: CareStats;
+  achievements?: string[];
+  observations?: ObservationRecord[];
 }
 
 export interface GameSnapshot {

@@ -426,10 +426,10 @@ test('six-species collection exposes records, events and decor unlocks', async (
   const dialog = page.locator('#collection-dialog');
   await expect(dialog).toBeVisible();
   await expect(page.locator('#close-collection')).toBeFocused();
-  await expect(page.locator('#collection-summary')).toContainText('已发现 6 / 6 种鱼');
-  await expect(dialog.locator('.species-card')).toHaveCount(6);
+  await expect(page.locator('#collection-summary')).toContainText('已发现 8 / 8 种鱼');
+  await expect(dialog.locator('.species-card')).toHaveCount(8);
   await expect(dialog.locator('.species-card.undiscovered')).toHaveCount(0);
-  await expect(dialog.locator('.species-record')).toHaveCount(9);
+  await expect(dialog.locator('.species-record')).toHaveCount(11);
 
   await page.locator('#species-tab').focus();
   await page.keyboard.press('ArrowRight');

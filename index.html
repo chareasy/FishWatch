@@ -264,6 +264,9 @@
           <button id="species-tab" class="collection-tab" type="button" role="tab" data-collection-tab="species" aria-controls="species-panel" aria-selected="true">鱼类图鉴</button>
           <button id="events-tab" class="collection-tab" type="button" role="tab" data-collection-tab="events" aria-controls="events-panel" aria-selected="false" tabindex="-1">成长事件</button>
           <button id="photos-tab" class="collection-tab" type="button" role="tab" data-collection-tab="photos" aria-controls="photos-panel" aria-selected="false" tabindex="-1">水景照片</button>
+          <button id="goals-tab" class="collection-tab" type="button" role="tab" data-collection-tab="goals" aria-controls="goals-panel" aria-selected="false" tabindex="-1">短期目标</button>
+          <button id="tanks-tab" class="collection-tab" type="button" role="tab" data-collection-tab="tanks" aria-controls="tanks-panel" aria-selected="false" tabindex="-1">水景展示</button>
+          <button id="observations-tab" class="collection-tab" type="button" role="tab" data-collection-tab="observations" aria-controls="observations-panel" aria-selected="false" tabindex="-1">观察记录</button>
         </div>
         <section id="species-panel" class="collection-panel" role="tabpanel" aria-labelledby="species-tab">
           <div id="species-grid" class="species-grid"></div>
@@ -273,6 +276,15 @@
         </section>
         <section id="photos-panel" class="collection-panel" role="tabpanel" aria-labelledby="photos-tab" hidden>
           <div id="photo-grid" class="photo-grid"></div>
+        </section>
+        <section id="goals-panel" class="collection-panel" role="tabpanel" aria-labelledby="goals-tab" hidden>
+          <div id="goals-list" class="goals-list"></div>
+        </section>
+        <section id="tanks-panel" class="collection-panel" role="tabpanel" aria-labelledby="tanks-tab" hidden>
+          <div id="tanks-grid" class="tanks-grid"></div>
+        </section>
+        <section id="observations-panel" class="collection-panel" role="tabpanel" aria-labelledby="observations-tab" hidden>
+          <div id="observations-list" class="observations-list"></div>
         </section>
         <p class="management-note">成长里程碑会解锁新装饰。照片保存在本机，最多保留 8 张；超出时会替换最早的一张。</p>
       </dialog>

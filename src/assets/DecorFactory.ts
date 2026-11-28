@@ -5,7 +5,7 @@ import { DECOR_DEFINITIONS } from '../game/config';
 import type { DecorKind } from '../game/config';
 import { createSeededRandom } from '../utils/random';
 
-export type DecorAssetId = DecorKind | 'moss-rock' | 'branch-arch' | 'fern' | 'anubias-gold' | 'river-stone';
+export type DecorAssetId = DecorKind | 'moss-rock' | 'branch-arch' | 'fern' | 'anubias-gold' | 'river-stone' | 'red-rock' | 'hairgrass';
 
 function rockGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.IcosahedronGeometry(1, 2);
@@ -214,6 +214,28 @@ export function createDecorModel(kind: DecorKind, assets: AquariumAssets, seed =
     stone.castShadow = true;
     stone.receiveShadow = true;
     group.add(stone);
+  } else if (kind === 'red-rock') {
+    const stone = new THREE.Mesh(rockGeometry(), assets.redRock);
+    stone.scale.set(0.68, 0.46, 0.5);
+    stone.position.y = 0.24;
+    stone.rotation.set(0.08, seed * 0.002, -0.04);
+    stone.castShadow = true;
+    stone.receiveShadow = true;
+    group.add(stone);
+    const chip = new THREE.Mesh(rockGeometry(), assets.redRock);
+    chip.scale.set(0.24, 0.14, 0.2);
+    chip.position.set(0.28, 0.1, 0.12);
+    chip.castShadow = true;
+    group.add(chip);
+  } else if (kind === 'hairgrass') {
+    for (let index = 0; index < 7; index += 1) {
+      const blade = new THREE.Mesh(rockGeometry(), assets.plantLeaf);
+      blade.scale.set(0.035, definition.height * (0.4 + index * 0.06), 0.02);
+      blade.position.set((index - 3) * 0.06, definition.height * 0.3, (index % 2 - 0.5) * 0.08);
+      blade.rotation.z = (index - 3) * 0.06;
+      blade.castShadow = true;
+      group.add(blade);
+    }
   } else {
     createPlant(group, assets, definition.height, seed, kind === 'anubias-gold');
   }
