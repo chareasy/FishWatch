@@ -322,6 +322,45 @@ SFX_BUILDERS = {
 }
 
 
+def music_background(seed):
+    """A gentle, looping ambient pad with sparse pentatonic plucks.
+
+    The pad uses three detuned sine oscillators at low amplitude; the melody
+    picks from a C-major pentatonic (C4, D4, E4, G4, A4) at a slow, irregular
+    rhythm. All envelopes are smooth so the 30 s loop joins cleanly.
+    """
+    duration = 30
+    count = round(duration * SAMPLE_RATE)
+    rng = random.Random(seed)
+    # Low pad: three detuned sines, very quiet, with a slow LFO.
+    pad = []
+    for index in range(count):
+        t = index / SAMPLE_RATE
+        angle = TAU * index / count
+        lfo = 0.85 + 0.15 * math.sin(angle)
+        value = 0.0
+        for frequency in (130.81, 196.00, 261.63):
+            value += 0.028 * math.sin(TAU * frequency * t)
+        pad.append(value * lfo)
+
+    # Sparse pentatonic plucks, with wrapped tails so the loop is seamless.
+    notes = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33]
+    melody = [0.0] * count
+    event_count = 14
+    for event_index in range(event_count):
+        start = rng.randrange(count)
+        frequency = notes[rng.randrange(len(notes))]
+        pluck = soft_pluck(frequency, 2.8, seed + 3000 + event_index, 0.04)
+        level = rng.uniform(0.04, 0.08)
+        for offset, value in enumerate(pluck):
+            melody[(start + offset) % count] += value * level
+
+    samples = []
+    for index in range(count):
+        samples.append(pad[index] + melody[index])
+    return normalize(samples, 0.22)
+
+
 def write_wav(path, samples):
     # Tiny deterministic TPDF dither avoids quantization correlation in quiet tails.
     rng = random.Random(9081)
@@ -345,6 +384,10 @@ def generate(output_dir):
         path = os.path.join(output_dir, kind + ".wav")
         write_wav(path, samples)
         print(f"generated {os.path.basename(path)}: {LOOP_SECONDS}s, peak={max(map(abs, samples)):.3f}")
+    music_samples = music_background(8001)
+    music_path = os.path.join(output_dir, "background-music.wav")
+    write_wav(music_path, music_samples)
+    print(f"generated {os.path.basename(music_path)}: 30s, peak={max(map(abs, music_samples)):.3f}")
     for name, (_, seed) in SFX.items():
         samples = normalize(SFX_BUILDERS[name](seed), SFX_PEAK)
         path = os.path.join(output_dir, name + ".wav")
@@ -374,6 +417,7 @@ def check(output_dir):
         "underwater-flow.wav": (LOOP_SECONDS, AMBIENCE_PEAK),
         "planted-tank.wav": (LOOP_SECONDS, AMBIENCE_PEAK),
         "night-tank.wav": (LOOP_SECONDS, AMBIENCE_PEAK),
+        "background-music.wav": (30, 0.22),
     })
     actual = {name for name in os.listdir(output_dir) if name.lower().endswith(".wav")}
     if actual != set(expected):

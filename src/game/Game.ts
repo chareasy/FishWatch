@@ -14,6 +14,8 @@ import type { DecorKind, FishSpeciesId } from './config';
 import { getDayNightState, type DayNightState } from './DayNightCycle';
 import { GROWTH_STAGE_LABELS, GameState, growthProgressFor, growthScaleFor, growthStageFor } from './GameState';
 import { SaveSystem } from './SaveSystem';
+import { loadPreferences, savePreferences } from './Preferences';
+import type { Preferences } from './Preferences';
 import type { FoodPelletState, GameIntent } from './types';
 import { CameraRig } from '../systems/CameraRig';
 import { DecorPlacement } from '../systems/DecorPlacement';
@@ -44,6 +46,7 @@ export class Game {
   private readonly state: GameState;
   private readonly saveSystem = new SaveSystem();
   private readonly audio = new GameAudio();
+  private readonly preferences: Preferences = loadPreferences();
   private environmentTarget!: THREE.WebGLRenderTarget;
   private world!: AquariumWorld;
   private decorField!: DecorField;
@@ -87,6 +90,9 @@ export class Game {
   private currentAmbienceId: AmbienceId | null = null;
   private audioPaused = false;
   private lastGulpSoundAt = Number.NEGATIVE_INFINITY;
+  private settingsOpen = false;
+  private tutorialOpen = false;
+  private musicStarted = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -102,6 +108,11 @@ export class Game {
     if (save) {
       this.state.applyOfflineProgress(Math.max(0, (Date.now() - save.savedAt) / 1000));
     }
+    this.audio.setMasterVolume(this.preferences.audio.master);
+    this.audio.setGroupVolume('ambience', this.preferences.audio.ambience);
+    this.audio.setGroupVolume('music', this.preferences.audio.music);
+    this.audio.setGroupVolume('sfx', this.preferences.audio.sfx);
+    this.audio.setMuted(this.preferences.audio.muted);
     this.onLoadingProgress(8, '正在初始化水族箱…');
   }
 
@@ -173,6 +184,7 @@ export class Game {
     if (this.disposed) return;
     this.ready = true;
     this.hud.setReady();
+    if (!this.preferences.tutorialCompleted) this.setTutorialOpen(true);
     this.publishDiagnostics();
   }
 
@@ -383,7 +395,29 @@ export class Game {
     } else if (intent.type === 'toggle-mute') {
       const muted = !this.audio.getDiagnostics().muted;
       this.audio.setMuted(muted);
+      this.preferences.audio.muted = muted;
+      savePreferences(this.preferences);
       this.hud.setMuted(muted);
+      this.hud.updateSettings(this.preferences.audio);
+    } else if (intent.type === 'toggle-settings') {
+      this.setSettingsOpen(!this.settingsOpen);
+    } else if (intent.type === 'close-settings') {
+      this.setSettingsOpen(false);
+    } else if (intent.type === 'set-volume') {
+      const { group, value } = intent;
+      this.preferences.audio[group] = Math.max(0, Math.min(1, value));
+      if (group === 'master') this.audio.setMasterVolume(this.preferences.audio.master);
+      else this.audio.setGroupVolume(group, this.preferences.audio[group]);
+      savePreferences(this.preferences);
+      this.hud.updateSettings(this.preferences.audio);
+    } else if (intent.type === 'start-tutorial') {
+      this.setTutorialOpen(true);
+    } else if (intent.type === 'complete-tutorial') {
+      this.preferences.tutorialCompleted = true;
+      savePreferences(this.preferences);
+      this.setTutorialOpen(false);
+    } else if (intent.type === 'close-tutorial') {
+      this.setTutorialOpen(false);
     } else if (intent.type === 'toggle-pause') {
       this.state.togglePaused();
       this.hud.update(this.state.getSnapshot());
@@ -543,7 +577,33 @@ export class Game {
         this.currentAmbienceId = ambience;
         this.audio.playAmbience(ambience);
       }
+      if (!this.musicStarted) {
+        this.musicStarted = true;
+        this.audio.playMusic('background-music');
+      }
     }
+  }
+
+  private setSettingsOpen(open: boolean): void {
+    this.settingsOpen = open;
+    if (open) {
+      this.setCollectionOpen(false);
+      this.setPhotoMode(false);
+      this.setDecorOpen(false);
+      this.setTutorialOpen(false);
+    }
+    this.hud.setSettingsOpen(open);
+  }
+
+  private setTutorialOpen(open: boolean): void {
+    this.tutorialOpen = open;
+    if (open) {
+      this.setSettingsOpen(false);
+      this.setManagementOpen(false);
+      this.setCollectionOpen(false);
+      this.setPhotoMode(false);
+    }
+    this.hud.setTutorialOpen(open);
   }
 
   private setManagementOpen(open: boolean): void {
@@ -552,6 +612,7 @@ export class Game {
       this.setCollectionOpen(false);
       this.setPhotoMode(false);
       this.setDecorOpen(false);
+      this.setTutorialOpen(false);
     }
     this.hud.setManagementOpen(open);
   }
@@ -940,6 +1001,9 @@ export class Game {
         maxFish: this.state.activeTank.maxFish,
       },
       managementOpen: this.managementOpen,
+      settingsOpen: this.settingsOpen,
+      tutorialOpen: this.tutorialOpen,
+      tutorialCompleted: this.preferences.tutorialCompleted,
       collectionOpen: this.collectionOpen,
       photoMode: this.photoMode,
       capturing: this.capturing,

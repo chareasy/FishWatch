@@ -2,7 +2,9 @@ import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, SUBST
 import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from '../game/config';
 import { GROWTH_STAGE_LABELS, growthProgressFor, growthStageFor } from '../game/GameState';
 import { getDayNightState } from '../game/DayNightCycle';
+import type { AudioPreferences } from '../game/Preferences';
 import type { CollectionEvent, CollectionTab, GameIntent, GameSnapshot } from '../game/types';
+import { Tutorial } from './Tutorial';
 
 interface GrowthRow {
   root: HTMLElement;
@@ -52,6 +54,21 @@ export class Hud {
   private readonly muteLabel = this.getElement('#mute-label');
   private readonly soundOnIcon = this.getElement('#sound-on-icon');
   private readonly soundOffIcon = this.getElement('#sound-off-icon');
+  private readonly settingsToggle = this.getElement<HTMLButtonElement>('#settings-toggle');
+  private readonly settingsDialog = this.getElement<HTMLDialogElement>('#settings-dialog');
+  private readonly closeSettingsButton = this.getElement<HTMLButtonElement>('#close-settings');
+  private readonly settingsMuteButton = this.getElement<HTMLButtonElement>('#settings-mute');
+  private readonly restartTutorialButton = this.getElement<HTMLButtonElement>('#restart-tutorial');
+  private readonly volumeInputs = new Map<'master' | 'ambience' | 'music' | 'sfx', HTMLInputElement>();
+  private readonly volumeOutputs = new Map<'master' | 'ambience' | 'music' | 'sfx', HTMLOutputElement>();
+  private readonly emptyStateHint = this.getElement('#empty-state-hint');
+  private readonly emptyStateTitle = this.getElement('#empty-state-title');
+  private readonly emptyStateDescription = this.getElement('#empty-state-description');
+  private readonly emptyStateAction = this.getElement<HTMLButtonElement>('#empty-state-action');
+  private readonly tutorial = new Tutorial(
+    () => this.emit({ type: 'complete-tutorial' }),
+    () => this.emit({ type: 'close-tutorial' }),
+  );
   private readonly cleanViewButton = this.getElement<HTMLButtonElement>('#clean-view');
   private readonly restoreButton = this.getElement<HTMLButtonElement>('#restore-ui');
   private readonly feedButton = this.getElement<HTMLButtonElement>('#feed-button');
@@ -139,6 +156,13 @@ export class Hud {
     this.filterButton.addEventListener('click', this.onMaintainFilter);
     this.waterChangeButton.addEventListener('click', this.onChangeWater);
     this.resetGameButton.addEventListener('click', this.onResetGame);
+    this.settingsToggle.addEventListener('click', this.onToggleSettings);
+    this.closeSettingsButton.addEventListener('click', this.onCloseSettings);
+    this.settingsDialog.addEventListener('close', this.onSettingsDialogClose);
+    this.settingsDialog.addEventListener('click', this.onSettingsBackdrop);
+    this.settingsMuteButton.addEventListener('click', this.onSettingsMute);
+    this.restartTutorialButton.addEventListener('click', this.onRestartTutorial);
+    this.emptyStateAction.addEventListener('click', this.onEmptyStateAction);
     this.decorToggle.addEventListener('click', this.onToggleDecor);
     this.closeDecorButton.addEventListener('click', this.onCloseDecor);
     this.decorSelect.addEventListener('change', this.onDecorSelect);
@@ -170,6 +194,39 @@ export class Hud {
     this.createSubstrateOptions();
     this.createTemplateOptions();
     this.createLayoutButtons();
+    this.createVolumeControls();
+  }
+
+  private createVolumeControls(): void {
+    const groups: Array<'master' | 'ambience' | 'music' | 'sfx'> = ['master', 'ambience', 'music', 'sfx'];
+    const ids: Record<'master' | 'ambience' | 'music' | 'sfx', string> = {
+      master: 'volume-master',
+      ambience: 'volume-ambience',
+      music: 'volume-music',
+      sfx: 'volume-sfx',
+    };
+    for (const group of groups) {
+      const input = this.getElement<HTMLInputElement>(`#${ids[group]}`);
+      const output = this.getElement<HTMLOutputElement>(`#${ids[group]}-value`);
+      this.volumeInputs.set(group, input);
+      this.volumeOutputs.set(group, output);
+      input.addEventListener('input', () => this.onVolumeInput(group));
+      input.addEventListener('change', () => this.onVolumeChange(group));
+    }
+  }
+
+  private onVolumeInput(group: 'master' | 'ambience' | 'music' | 'sfx'): void {
+    const input = this.volumeInputs.get(group);
+    const output = this.volumeOutputs.get(group);
+    if (!input || !output) return;
+    output.textContent = `${input.value}%`;
+  }
+
+  private onVolumeChange(group: 'master' | 'ambience' | 'music' | 'sfx'): void {
+    const input = this.volumeInputs.get(group);
+    if (!input) return;
+    const value = Number(input.value) / 100;
+    this.emit({ type: 'set-volume', group, value });
   }
 
   setReady(): void {
@@ -209,6 +266,7 @@ export class Hud {
     this.syncManagement(snapshot);
     this.syncDecorOptions(snapshot);
     this.syncCollection(snapshot);
+    this.updateEmptyState(snapshot);
     this.updateCooldown(this.feedButton, this.feedLabel, '投喂', snapshot.feedCooldown);
     this.updateCooldown(this.filterButton, this.filterButton, '维护过滤', snapshot.filterCooldown);
     this.updateCooldown(this.waterChangeButton, this.waterChangeButton, '换水 25%', snapshot.waterChangeCooldown);
@@ -243,6 +301,54 @@ export class Hud {
     this.muteButton.setAttribute('aria-pressed', String(muted));
     this.soundOnIcon.toggleAttribute('hidden', muted);
     this.soundOffIcon.toggleAttribute('hidden', !muted);
+    this.settingsMuteButton.setAttribute('aria-pressed', String(muted));
+    this.settingsMuteButton.textContent = muted ? '取消静音' : '静音';
+  }
+
+  setSettingsOpen(open: boolean): void {
+    if (open) this.settingsDialog.showModal();
+    else if (this.settingsDialog.open) this.settingsDialog.close();
+  }
+
+  closeSettings(): void {
+    if (this.settingsDialog.open) this.settingsDialog.close();
+  }
+
+  setTutorialOpen(open: boolean): void {
+    const overlay = document.querySelector<HTMLElement>('#tutorial-overlay');
+    if (!overlay) return;
+    overlay.hidden = !open;
+    document.body.classList.toggle('tutorial-open', open);
+    if (open) this.tutorial.start();
+    else this.tutorial.close();
+  }
+
+  updateSettings(audio: AudioPreferences): void {
+    for (const [group, input] of this.volumeInputs) {
+      const value = Math.round(audio[group] * 100);
+      input.value = String(value);
+      const output = this.volumeOutputs.get(group);
+      if (output) output.textContent = `${value}%`;
+    }
+    this.setMuted(audio.muted);
+  }
+
+  private updateEmptyState(snapshot: Readonly<GameSnapshot>): void {
+    if (snapshot.fish.length === 0) {
+      this.emptyStateTitle.textContent = '这口缸还没有鱼';
+      this.emptyStateDescription.textContent = '选择喜欢的鱼种，慢慢观察它们成长。';
+      this.stateHintAction = 'manage';
+      this.emptyStateAction.textContent = '选择鱼种';
+      this.emptyStateHint.hidden = false;
+    } else if (snapshot.decor.length === 0) {
+      this.emptyStateTitle.textContent = '水景还很空';
+      this.emptyStateDescription.textContent = '放几块溪石或种下水草，让鱼儿有地方探索。';
+      this.stateHintAction = 'decor';
+      this.emptyStateAction.textContent = '布置水景';
+      this.emptyStateHint.hidden = false;
+    } else {
+      this.emptyStateHint.hidden = true;
+    }
   }
 
   setDecorState(open: boolean, selectedId: string | null, tool: DecorKind | null): void {
@@ -408,6 +514,13 @@ export class Hud {
     this.capturePhotoButton.removeEventListener('click', this.onCapturePhoto);
     this.cancelPhotoButton.removeEventListener('click', this.onClosePhotoMode);
     document.removeEventListener('keydown', this.onCollectionKeydown);
+    this.settingsToggle.removeEventListener('click', this.onToggleSettings);
+    this.closeSettingsButton.removeEventListener('click', this.onCloseSettings);
+    this.settingsDialog.removeEventListener('close', this.onSettingsDialogClose);
+    this.settingsDialog.removeEventListener('click', this.onSettingsBackdrop);
+    this.restartTutorialButton.removeEventListener('click', this.onRestartTutorial);
+    this.emptyStateAction.removeEventListener('click', this.onEmptyStateAction);
+    this.tutorial.dispose();
     for (const button of this.decorTools) button.removeEventListener('click', this.onDecorTool);
   }
 
@@ -868,6 +981,29 @@ export class Hud {
   private readonly onUndoDecor = () => this.emit({ type: 'undo-decor' });
   private readonly onRedoDecor = () => this.emit({ type: 'redo-decor' });
   private readonly onClearDecor = () => this.emit({ type: 'clear-decor' });
+  private readonly onToggleSettings = () => this.emit({ type: 'toggle-settings' });
+  private readonly onCloseSettings = () => this.emit({ type: 'close-settings' });
+  private readonly onSettingsMute = () => this.emit({ type: 'toggle-mute' });
+  private readonly onRestartTutorial = () => {
+    this.emit({ type: 'start-tutorial' });
+    this.closeSettings();
+  };
+  private readonly onEmptyStateAction = () => {
+    if (this.stateHintAction === 'manage') this.emit({ type: 'toggle-management' });
+    else if (this.stateHintAction === 'decor') this.emit({ type: 'toggle-decor' });
+  };
+  private readonly onSettingsDialogClose = () => this.emit({ type: 'close-settings' });
+  private readonly onSettingsBackdrop = (event: MouseEvent) => {
+    if (event.target !== this.settingsDialog) return;
+    const bounds = this.settingsDialog.getBoundingClientRect();
+    if (
+      event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom
+    ) {
+      this.emit({ type: 'close-settings' });
+    }
+  };
+  private stateHintAction: 'manage' | 'decor' = 'manage';
   private readonly onToggleCollection = () => this.emit({ type: 'toggle-collection' });
   private readonly onCloseCollection = () => this.emit({ type: 'close-collection' });
   private readonly onCollectionDialogClose = () => {

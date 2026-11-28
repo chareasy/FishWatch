@@ -30,6 +30,9 @@ interface ThreeGameDiagnostics {
     maxFish: number;
   };
   managementOpen: boolean;
+  settingsOpen: boolean;
+  tutorialOpen: boolean;
+  tutorialCompleted: boolean;
   collectionOpen: boolean;
   photoMode: boolean;
   capturing: boolean;

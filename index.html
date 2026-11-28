@@ -65,6 +65,12 @@
         <div class="status-heading">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="water-status">状态稳定</span>
+          <button id="settings-toggle" class="icon-button settings-toggle" type="button" aria-label="设置与帮助" aria-haspopup="dialog" aria-controls="settings-dialog" title="设置与帮助">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" stroke="currentColor" stroke-width="1.6" />
+              <path d="M19.4 13.5a7.7 7.7 0 0 0 0-3l1.1-1.7-2.2-2.2-1.7 1.1a7.7 7.7 0 0 0-3-1L13.5 3h-3L10 6.7a7.7 7.7 0 0 0-3 1L5.3 6.6 3.1 8.8l1.1 1.7a7.7 7.7 0 0 0 0 3l-1.1 1.7 2.2 2.2 1.7-1.1a7.7 7.7 0 0 0 3 1l.5 3.7h3l.5-3.7a7.7 7.7 0 0 0 3-1l1.7 1.1 2.2-2.2-1.1-1.7Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
+          </button>
         </div>
         <div class="rhythm-row">
           <span class="eyebrow">水景时间</span>
@@ -270,6 +276,69 @@
           <button id="capture-photo" class="care-button" type="button">拍摄并收藏</button>
         </div>
       </div>
+
+      <div id="empty-state-hint" class="empty-state-hint" role="status" aria-live="polite" hidden>
+        <div>
+          <span class="eyebrow">开始你的水景</span>
+          <strong id="empty-state-title">这口缸还没有鱼</strong>
+          <p id="empty-state-description">选择喜欢的鱼种，慢慢观察它们成长。</p>
+        </div>
+        <button id="empty-state-action" class="care-button" type="button">选择鱼种</button>
+      </div>
+
+      <div id="tutorial-overlay" class="tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" hidden>
+        <div class="tutorial-card">
+          <div class="tutorial-progress" aria-hidden="true"><span id="tutorial-progress-fill"></span></div>
+          <span class="eyebrow">新手引导</span>
+          <h2 id="tutorial-title">欢迎来到 FishWatch2</h2>
+          <p id="tutorial-description"></p>
+          <div class="tutorial-actions">
+            <button id="tutorial-skip" class="care-button" type="button">跳过引导</button>
+            <button id="tutorial-next" class="care-button tutorial-next" type="button">下一步</button>
+          </div>
+        </div>
+      </div>
+
+      <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+        <div class="management-heading">
+          <div>
+            <span class="eyebrow">偏好与帮助</span>
+            <h2 id="settings-title">设置</h2>
+          </div>
+          <button id="close-settings" class="icon-button" type="button" aria-label="关闭设置">×</button>
+        </div>
+        <p class="management-intro">调整水景的声音平衡，或重新查看新手引导。设置会自动保存在本机。</p>
+        <section class="settings-section" aria-labelledby="volume-title">
+          <div class="section-heading">
+            <h3 id="volume-title">音量</h3>
+            <button id="settings-mute" class="care-button" type="button" aria-pressed="false">静音</button>
+          </div>
+          <div class="volume-setting">
+            <label for="volume-master">主音量</label>
+            <input id="volume-master" type="range" min="0" max="100" value="100" />
+            <output id="volume-master-value" for="volume-master">100%</output>
+          </div>
+          <div class="volume-setting">
+            <label for="volume-ambience">环境音</label>
+            <input id="volume-ambience" type="range" min="0" max="100" value="70" />
+            <output id="volume-ambience-value" for="volume-ambience">70%</output>
+          </div>
+          <div class="volume-setting">
+            <label for="volume-music">背景音乐</label>
+            <input id="volume-music" type="range" min="0" max="100" value="50" />
+            <output id="volume-music-value" for="volume-music">50%</output>
+          </div>
+          <div class="volume-setting">
+            <label for="volume-sfx">音效</label>
+            <input id="volume-sfx" type="range" min="0" max="100" value="80" />
+            <output id="volume-sfx-value" for="volume-sfx">80%</output>
+          </div>
+        </section>
+        <section class="settings-section" aria-labelledby="help-title">
+          <div class="section-heading"><h3 id="help-title">帮助</h3></div>
+          <button id="restart-tutorial" class="care-button settings-help-button" type="button">重新查看新手教程</button>
+        </section>
+      </dialog>
 
       <div id="feedback-toast" class="feedback-toast" role="status" aria-live="polite" hidden></div>
       <button id="restore-ui" type="button" hidden>显示界面</button>

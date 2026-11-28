@@ -5,6 +5,7 @@ import {
 } from './audioManifest';
 
 export type AmbienceId = 'underwater-flow' | 'planted-tank' | 'night-tank';
+export type MusicId = 'background-music';
 export type SfxId =
   | 'feed-sprinkle'
   | 'pellet-drop'
@@ -16,13 +17,14 @@ export type SfxId =
   | 'fish-gulp'
   | 'decor-place'
   | 'photo-shutter';
-export type AudioCueId = AmbienceId | SfxId;
+export type AudioCueId = AmbienceId | MusicId | SfxId;
 
 export interface AudioDiagnostics {
   unlocked: boolean;
   muted: boolean;
   paused: boolean;
   ambienceId: AmbienceId | null;
+  musicPlaying: boolean;
   loadedCount: number;
   failedCount: number;
   activeSources: number;
@@ -65,7 +67,7 @@ export class GameAudio {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private groupNodes: Record<AudioGroup, GainNode> | null = null;
-  private groupVolumes: GroupVolumes = { ambience: 1, sfx: 1 };
+  private groupVolumes: GroupVolumes = { ambience: 1, sfx: 1, music: 1 };
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loads = new Map<string, Promise<AudioBuffer | null>>();
   private readonly failedCues = new Set<string>();
@@ -74,8 +76,11 @@ export class GameAudio {
   private currentAmbience: AmbienceRecord | null = null;
   private ambienceId: AmbienceId | null = null;
   private ambienceGeneration = 0;
+  private currentMusic: AmbienceRecord | null = null;
+  private musicGeneration = 0;
   private unlockPromise: Promise<boolean> | null = null;
   private muted = false;
+  private masterVolume = 1;
   private paused = false;
   private disposed = false;
 
@@ -130,11 +135,34 @@ export class GameAudio {
     this.publishDiagnostics();
   }
 
+  playMusic(id: MusicId): void {
+    if (this.disposed || !this.context) return;
+    const cue = CUE_BY_ID.get(id);
+    if (!cue || cue.group !== 'music') return;
+
+    const generation = ++this.musicGeneration;
+    void this.startMusic(cue, generation);
+  }
+
+  stopMusic(): void {
+    if (this.disposed) return;
+    this.musicGeneration += 1;
+    if (this.currentMusic) this.fadeOutRecord(this.currentMusic);
+    this.currentMusic = null;
+    this.publishDiagnostics();
+  }
+
   setMuted(value: boolean): void {
     if (this.disposed) return;
     this.muted = value;
-    this.rampParam(this.master?.gain, this.muted ? 0 : 1);
+    this.rampParam(this.master?.gain, this.muted ? 0 : this.masterVolume);
     this.publishDiagnostics();
+  }
+
+  setMasterVolume(value: number): void {
+    if (this.disposed) return;
+    this.masterVolume = clampVolume(value);
+    this.rampParam(this.master?.gain, this.muted ? 0 : this.masterVolume);
   }
 
   setGroupVolume(group: AudioGroup, value: number): void {
@@ -166,6 +194,7 @@ export class GameAudio {
       muted: this.muted,
       paused: this.paused,
       ambienceId: this.ambienceId,
+      musicPlaying: this.currentMusic !== null,
       loadedCount: this.buffers.size,
       failedCount: this.failedCues.size,
       activeSources: this.sources.size,
@@ -179,6 +208,8 @@ export class GameAudio {
     this.ambienceGeneration += 1;
     this.ambienceId = null;
     this.currentAmbience = null;
+    this.musicGeneration += 1;
+    this.currentMusic = null;
 
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this.handleGesture, true);
@@ -223,16 +254,19 @@ export class GameAudio {
         const context = new AudioContextConstructor();
         const master = context.createGain();
         const ambience = context.createGain();
+        const music = context.createGain();
         const sfx = context.createGain();
-        master.gain.value = this.muted ? 0 : 1;
+        master.gain.value = this.muted ? 0 : this.masterVolume;
         ambience.gain.value = this.groupVolumes.ambience;
+        music.gain.value = this.groupVolumes.music;
         sfx.gain.value = this.groupVolumes.sfx;
         ambience.connect(master);
+        music.connect(master);
         sfx.connect(master);
         master.connect(context.destination);
         this.context = context;
         this.master = master;
-        this.groupNodes = { ambience, sfx };
+        this.groupNodes = { ambience, music, sfx };
       }
 
       if (this.paused && this.context.state === 'running') {
@@ -337,6 +371,33 @@ export class GameAudio {
       this.publishDiagnostics();
     } catch {
       // Keep the previous ambience (if any) playing when a switch fails.
+    }
+  }
+
+  private async startMusic(cue: AudioCueDefinition, generation: number): Promise<void> {
+    try {
+      const buffer = await this.loadCue(cue);
+      if (
+        !buffer ||
+        this.disposed ||
+        generation !== this.musicGeneration ||
+        !this.context ||
+        !this.groupNodes
+      ) return;
+
+      const record = this.createRecord(cue, buffer, 'music') as AmbienceRecord;
+      this.sources.add(record);
+      try {
+        record.source.start();
+      } catch {
+        this.stopRecord(record);
+        return;
+      }
+      if (this.currentMusic) this.fadeOutRecord(this.currentMusic);
+      this.currentMusic = record;
+      this.publishDiagnostics();
+    } catch {
+      // Keep the previous music (if any) playing when a switch fails.
     }
   }
 

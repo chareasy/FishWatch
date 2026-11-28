@@ -1,4 +1,4 @@
-export type AudioGroup = 'ambience' | 'sfx';
+export type AudioGroup = 'ambience' | 'sfx' | 'music';
 
 export interface AudioCueDefinition {
   id: string;
@@ -38,6 +38,18 @@ export const AMBIENCE_CUES: AudioCueDefinition[] = [
     volume: 0.22,
     loop: true,
     description: '16 秒无缝循环，更安静的低频水流与极少量气泡。',
+  },
+];
+
+export const MUSIC_CUES: AudioCueDefinition[] = [
+  {
+    id: 'background-music',
+    label: '背景音乐',
+    group: 'music',
+    src: '/audio/background-music.wav',
+    volume: 0.25,
+    loop: true,
+    description: '30 秒无缝循环，轻柔的五声音阶琶音与低频环境音。',
   },
 ];
 
@@ -135,4 +147,4 @@ export const SFX_CUES: AudioCueDefinition[] = [
   },
 ];
 
-export const ALL_AUDIO_CUES: AudioCueDefinition[] = [...AMBIENCE_CUES, ...SFX_CUES];
+export const ALL_AUDIO_CUES: AudioCueDefinition[] = [...AMBIENCE_CUES, ...MUSIC_CUES, ...SFX_CUES];

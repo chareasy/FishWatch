@@ -1850,6 +1850,236 @@ h1 {
   }
 }
 
+.settings-toggle {
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(209, 229, 210, 0.05);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.settings-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-toggle:hover {
+  color: var(--ink);
+  background: rgba(209, 229, 210, 0.11);
+}
+
+.empty-state-hint {
+  position: absolute;
+  bottom: 110px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: min(320px, calc(100vw - 40px));
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(15, 27, 25, 0.92);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  text-align: center;
+  pointer-events: auto;
+}
+
+.empty-state-hint[hidden] {
+  display: none;
+}
+
+.empty-state-hint .eyebrow {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.empty-state-hint strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.86rem;
+  margin-bottom: 4px;
+}
+
+.empty-state-hint p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.empty-state-hint .care-button {
+  width: 100%;
+  min-height: 40px;
+}
+
+.tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(6, 12, 11, 0.6);
+  backdrop-filter: blur(6px);
+}
+
+.tutorial-overlay[hidden] {
+  display: none;
+}
+
+.tutorial-card {
+  width: min(420px, calc(100vw - 48px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(39, 59, 52, 0.88), rgba(15, 27, 25, 0.96));
+  backdrop-filter: blur(18px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.tutorial-progress {
+  height: 3px;
+  margin-bottom: 14px;
+  border-radius: 2px;
+  background: rgba(209, 229, 210, 0.12);
+  overflow: hidden;
+}
+
+.tutorial-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #9fcac5, #c4dda9);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 240ms ease;
+}
+
+.tutorial-card .eyebrow {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.tutorial-card h2 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.tutorial-card p {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.tutorial-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.tutorial-actions .care-button {
+  min-height: 40px;
+}
+
+.tutorial-next {
+  color: #dce8d6;
+  border-color: rgba(169, 200, 161, 0.36);
+  background: rgba(169, 200, 161, 0.13);
+}
+
+.tutorial-highlight {
+  outline: 2px solid #c4dda9;
+  outline-offset: 4px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 4px rgba(196, 221, 169, 0.18);
+}
+
+.settings-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(15, 27, 25, 0.96);
+  backdrop-filter: blur(18px);
+  color: var(--ink);
+}
+
+.settings-section {
+  margin-top: 14px;
+}
+
+.settings-section .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings-section .section-heading h3 {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #dce8d6;
+}
+
+.volume-setting {
+  display: grid;
+  grid-template-columns: 72px 1fr 44px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.volume-setting label {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.volume-setting input[type="range"] {
+  width: 100%;
+  accent-color: #a9c8a1;
+}
+
+.volume-setting output {
+  color: var(--ink);
+  font-size: 0.72rem;
+  text-align: right;
+}
+
+.settings-help-button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .empty-state-hint {
+    bottom: 96px;
+    padding: 12px 14px;
+  }
+
+  .tutorial-card {
+    padding: 20px;
+  }
+
+  .settings-dialog {
+    width: calc(100vw - 24px);
+    padding: 16px;
+  }
+
+  .volume-setting {
+    grid-template-columns: 64px 1fr 40px;
+  }
+}
+
 @media (max-height: 640px) {
   .game-header {
     top: max(10px, env(safe-area-inset-top));
