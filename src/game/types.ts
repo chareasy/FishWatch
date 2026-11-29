@@ -157,6 +157,8 @@ export type GameIntent =
   | { type: 'toggle-settings' }
   | { type: 'close-settings' }
   | { type: 'set-volume'; group: 'master' | 'ambience' | 'music' | 'sfx'; value: number }
+  | { type: 'set-quality'; quality: 'eco' | 'balanced' | 'high' | 'cinematic' }
+  | { type: 'set-reduced-motion'; enabled: boolean }
   | { type: 'start-tutorial' }
   | { type: 'complete-tutorial' }
   | { type: 'close-tutorial' }

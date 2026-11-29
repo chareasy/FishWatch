@@ -165,8 +165,14 @@ async function runPreparation(page, { state = null, seed, timeoutMs = 10_000, wa
         hostTimer = setTimeout(() => reject(new Error(message)), timeoutMs);
       }),
       page.evaluate(async ({ state, seed, capture, wait, deadline, message }) => {
-        const hooks = window.__THREE_GAME_TEST_HOOKS__;
+        let hooks = window.__THREE_GAME_TEST_HOOKS__;
         const namedCapture = capture && state !== null;
+        if ((state !== null || seed !== undefined) && !hooks) {
+          while (!hooks && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 16));
+            hooks = window.__THREE_GAME_TEST_HOOKS__;
+          }
+        }
         if ((state !== null || seed !== undefined) && !hooks) {
           throw new Error('--state/--seed requires window.__THREE_GAME_TEST_HOOKS__');
         }

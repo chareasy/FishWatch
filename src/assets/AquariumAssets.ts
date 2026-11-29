@@ -19,7 +19,7 @@ function canvasTexture(
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   return texture;
 }
 
@@ -38,16 +38,82 @@ function noiseTexture(seed: number, size = 256): THREE.CanvasTexture {
   }, false);
 }
 
+function normalMapFromTexture(source: THREE.CanvasTexture, strength: number): THREE.CanvasTexture {
+  const image = source.image as HTMLCanvasElement;
+  const width = image.width;
+  const height = image.height;
+  const sourceContext = image.getContext('2d');
+  if (!sourceContext) throw new Error('Canvas 2D is unavailable');
+  const sourceData = sourceContext.getImageData(0, 0, width, height).data;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas 2D is unavailable');
+  const output = context.createImageData(width, height);
+
+  const luminance = (x: number, y: number): number => {
+    const wrappedX = (x + width) % width;
+    const wrappedY = (y + height) % height;
+    const offset = (wrappedY * width + wrappedX) * 4;
+    return (sourceData[offset] * 0.299 + sourceData[offset + 1] * 0.587 + sourceData[offset + 2] * 0.114) / 255;
+  };
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const dx = (luminance(x - 1, y) - luminance(x + 1, y)) * strength;
+      const dy = (luminance(x, y - 1) - luminance(x, y + 1)) * strength;
+      const length = Math.hypot(dx, dy, 1);
+      const offset = (y * width + x) * 4;
+      output.data[offset] = (dx / length * 0.5 + 0.5) * 255;
+      output.data[offset + 1] = (dy / length * 0.5 + 0.5) * 255;
+      output.data[offset + 2] = (1 / length * 0.5 + 0.5) * 255;
+      output.data[offset + 3] = 255;
+    }
+  }
+  context.putImageData(output, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function withFresnelRim<T extends THREE.MeshPhysicalMaterial>(
+  material: T,
+  color: string,
+  strength: number,
+  power = 3,
+): T {
+  const rimColor = new THREE.Color(color);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: rimColor };
+    shader.uniforms.uRimStrength = { value: strength };
+    shader.uniforms.uRimPower = { value: power };
+    shader.fragmentShader = 'uniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform float uRimPower;\n' +
+      shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float rim = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), uRimPower);
+         totalEmissiveRadiance += uRimColor * rim * uRimStrength;`,
+      );
+  };
+  material.customProgramCacheKey = () => 'aquarium-fresnel-rim';
+  return material;
+}
+
 function sandTexture(): THREE.CanvasTexture {
   const random = createSeededRandom(71);
   return canvasTexture(512, 512, (context, width, height) => {
-    context.fillStyle = '#b7a47d';
+    context.fillStyle = '#8f7f5c';
     context.fillRect(0, 0, width, height);
-    for (let index = 0; index < 18000; index += 1) {
+    for (let index = 0; index < 24000; index += 1) {
       const light = random() > 0.52;
       context.fillStyle = light
-        ? `rgba(235,220,181,${0.15 + random() * 0.35})`
-        : `rgba(83,69,45,${0.08 + random() * 0.28})`;
+        ? `rgba(225,210,175,${0.12 + random() * 0.28})`
+        : `rgba(60,50,35,${0.1 + random() * 0.3})`;
       const radius = 0.3 + random() * 1.4;
       context.beginPath();
       context.arc(random() * width, random() * height, radius, 0, Math.PI * 2);
@@ -259,6 +325,28 @@ function finRayTexture(): THREE.CanvasTexture {
   }, false);
 }
 
+function contactShadowTexture(): THREE.CanvasTexture {
+  return canvasTexture(128, 128, (context, width, height) => {
+    const gradient = context.createRadialGradient(width / 2, height / 2, 2, width / 2, height / 2, width / 2);
+    gradient.addColorStop(0, 'rgba(0,0,0,0.58)');
+    gradient.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+  }, false);
+}
+
+function floorGlowTexture(): THREE.CanvasTexture {
+  return canvasTexture(256, 256, (context, width, height) => {
+    const gradient = context.createRadialGradient(width / 2, height / 2, 4, width / 2, height / 2, width / 2);
+    gradient.addColorStop(0, 'rgba(185,220,195,0.5)');
+    gradient.addColorStop(0.5, 'rgba(120,170,145,0.16)');
+    gradient.addColorStop(1, 'rgba(80,120,100,0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+  }, false);
+}
+
 function causticTexture(): THREE.CanvasTexture {
   const random = createSeededRandom(307);
   return canvasTexture(512, 512, (context, width, height) => {
@@ -307,47 +395,67 @@ export class AquariumAssets {
   private readonly materials = new Set<THREE.Material>();
   readonly sandMap = this.track(sandTexture());
   readonly sandBump = this.track(noiseTexture(72));
+  readonly sandNormal = this.track(normalMapFromTexture(this.sandMap, 2.4));
   readonly rockMap = this.track(rockTexture());
   readonly rockBump = this.track(noiseTexture(94));
+  readonly rockNormal = this.track(normalMapFromTexture(this.rockMap, 3.2));
   readonly woodMap = this.track(woodTexture());
   readonly woodBump = this.track(noiseTexture(132));
+  readonly woodNormal = this.track(normalMapFromTexture(this.woodMap, 2.8));
   readonly causticMap = this.track(causticTexture());
+  readonly contactShadowMap = this.track(contactShadowTexture());
+  readonly floorGlowMap = this.track(floorGlowTexture());
   readonly waterNormal = this.track(waterNormalTexture());
   readonly substrate = this.material(new THREE.MeshStandardMaterial({
     map: this.sandMap,
+    normalMap: this.sandNormal,
+    normalScale: new THREE.Vector2(0.7, 0.7),
     bumpMap: this.sandBump,
-    bumpScale: 0.028,
-    roughness: 0.96,
-    color: '#e0cfaa',
+    bumpScale: 0.02,
+    roughness: 0.94,
+    color: '#d8c9a8',
+    envMapIntensity: 0.45,
   }));
   readonly rock = this.material(new THREE.MeshStandardMaterial({
     map: this.rockMap,
+    normalMap: this.rockNormal,
+    normalScale: new THREE.Vector2(0.8, 0.8),
     bumpMap: this.rockBump,
-    bumpScale: 0.055,
-    roughness: 0.92,
+    bumpScale: 0.038,
+    roughness: 0.88,
     vertexColors: true,
+    envMapIntensity: 0.55,
   }));
   readonly mossStone = this.material(new THREE.MeshStandardMaterial({
     map: this.rockMap,
+    normalMap: this.rockNormal,
+    normalScale: new THREE.Vector2(1, 1),
     bumpMap: this.rockBump,
-    bumpScale: 0.075,
+    bumpScale: 0.05,
     color: '#667353',
-    roughness: 0.98,
+    roughness: 0.95,
     vertexColors: true,
+    envMapIntensity: 0.5,
   }));
   readonly basalt = this.material(new THREE.MeshStandardMaterial({
     color: '#353d3b',
+    normalMap: this.rockNormal,
+    normalScale: new THREE.Vector2(0.9, 0.9),
     bumpMap: this.rockBump,
-    bumpScale: 0.085,
-    roughness: 0.84,
+    bumpScale: 0.06,
+    roughness: 0.82,
+    envMapIntensity: 0.5,
   }));
   readonly redRock = this.material(new THREE.MeshStandardMaterial({
     map: this.rockMap,
+    normalMap: this.rockNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
     bumpMap: this.rockBump,
-    bumpScale: 0.06,
+    bumpScale: 0.042,
     color: '#a36c5a',
-    roughness: 0.92,
+    roughness: 0.9,
     vertexColors: true,
+    envMapIntensity: 0.5,
   }));
   readonly ceramic = this.material(new THREE.MeshPhysicalMaterial({
     color: '#d8d1b8',
@@ -376,9 +484,12 @@ export class AquariumAssets {
   }));
   readonly driftwood = this.material(new THREE.MeshStandardMaterial({
     map: this.woodMap,
+    normalMap: this.woodNormal,
+    normalScale: new THREE.Vector2(0.75, 0.75),
     bumpMap: this.woodBump,
-    bumpScale: 0.045,
-    roughness: 0.86,
+    bumpScale: 0.03,
+    roughness: 0.83,
+    envMapIntensity: 0.5,
   }));
   readonly plantLeaf = this.material(new THREE.MeshPhysicalMaterial({
     color: '#6e9954',
@@ -402,8 +513,11 @@ export class AquariumAssets {
   }));
   readonly cabinet = this.material(new THREE.MeshStandardMaterial({
     map: this.woodMap,
+    normalMap: this.woodNormal,
+    normalScale: new THREE.Vector2(0.6, 0.6),
     color: '#33291f',
-    roughness: 0.72,
+    roughness: 0.7,
+    envMapIntensity: 0.45,
   }));
   readonly frame = this.material(new THREE.MeshStandardMaterial({
     color: '#202927',
@@ -414,37 +528,47 @@ export class AquariumAssets {
     color: '#101817',
     roughness: 0.88,
   }));
-  readonly glass = this.material(new THREE.MeshPhysicalMaterial({
-    color: '#b8dcd4',
-    roughness: 0.06,
+  readonly contactShadow = this.material(new THREE.MeshBasicMaterial({
+    map: this.contactShadowMap,
     transparent: true,
-    opacity: 0.085,
+    opacity: 0.62,
     depthWrite: false,
-    clearcoat: 1,
-    clearcoatRoughness: 0.05,
     side: THREE.DoubleSide,
   }));
+  readonly glass = this.material(withFresnelRim(new THREE.MeshPhysicalMaterial({
+    color: '#b8dcd4',
+    roughness: 0.04,
+    transparent: true,
+    opacity: 0.075,
+    depthWrite: false,
+    clearcoat: 1,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.35,
+    side: THREE.DoubleSide,
+  }), '#8fcdbd', 0.42, 3.2));
   readonly water = this.material(new THREE.MeshPhysicalMaterial({
     color: '#3e746d',
-    roughness: 0.14,
+    roughness: 0.1,
     transparent: true,
     opacity: 0.12,
     depthWrite: false,
-    clearcoat: 0.75,
-    clearcoatRoughness: 0.12,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.1,
     side: THREE.BackSide,
   }));
   readonly waterSurface = this.material(new THREE.MeshPhysicalMaterial({
     color: '#9bc9bd',
     normalMap: this.waterNormal,
-    normalScale: new THREE.Vector2(0.22, 0.22),
-    roughness: 0.12,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    roughness: 0.09,
     metalness: 0.08,
     transparent: true,
-    opacity: 0.23,
+    opacity: 0.26,
     depthWrite: false,
     clearcoat: 1,
-    clearcoatRoughness: 0.04,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 1.4,
     side: THREE.DoubleSide,
   }));
   readonly eye = this.material(new THREE.MeshPhysicalMaterial({
@@ -461,6 +585,7 @@ export class AquariumAssets {
     color: '#2a3a36', roughness: 0.5, metalness: 0.05,
   }));
   private readonly fishScaleBump = this.track(scaleBumpTexture());
+  private readonly fishScaleNormal = this.track(normalMapFromTexture(this.fishScaleBump, 1.8));
   private readonly fishFinRays = this.track(finRayTexture());
   readonly fishBody = new Map<FishSpeciesId, THREE.MeshPhysicalMaterial>();
   readonly fishFin = new Map<FishSpeciesId, THREE.MeshPhysicalMaterial>();
@@ -468,10 +593,13 @@ export class AquariumAssets {
   constructor() {
     this.sandMap.repeat.set(3, 2);
     this.sandBump.repeat.set(8, 6);
+    this.sandNormal.repeat.set(3, 2);
     this.rockMap.repeat.set(1.5, 1.5);
     this.rockBump.repeat.set(2, 2);
+    this.rockNormal.repeat.set(1.5, 1.5);
     this.woodMap.repeat.set(2, 1);
     this.woodBump.repeat.set(3, 2);
+    this.woodNormal.repeat.set(2, 1);
     this.causticMap.repeat.set(2, 1.5);
     this.waterNormal.repeat.set(3, 2);
 
@@ -479,13 +607,19 @@ export class AquariumAssets {
       const species = FISH_SPECIES[speciesId];
       this.fishBody.set(speciesId, this.material(new THREE.MeshPhysicalMaterial({
         map: this.track(scaleTexture(speciesId)),
+        normalMap: this.fishScaleNormal,
+        normalScale: new THREE.Vector2(0.55, 0.55),
         bumpMap: this.fishScaleBump,
-        bumpScale: 0.008,
-        roughness: 0.46,
-        metalness: 0.02,
-        clearcoat: 0.28,
-        clearcoatRoughness: 0.3,
-        iridescence: speciesId === 'neon-tetra' || speciesId === 'rummy-nose-tetra' ? 0.3 : 0.08,
+        bumpScale: 0.006,
+        roughness: 0.4,
+        metalness: 0.04,
+        clearcoat: 0.5,
+        clearcoatRoughness: 0.22,
+        envMapIntensity: 0.9,
+        sheen: 0.25,
+        sheenColor: new THREE.Color(species.accentColor),
+        sheenRoughness: 0.6,
+        iridescence: speciesId === 'neon-tetra' || speciesId === 'rummy-nose-tetra' ? 0.36 : 0.12,
         iridescenceIOR: 1.3,
         iridescenceThicknessRange: [120, 380],
       })));

@@ -5,10 +5,13 @@ import { GameAudio, type AmbienceId } from '../assets/GameAudio';
 import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
+import { RenderPipeline } from '../core/RenderPipeline';
 import { AquariumWorld } from '../entities/AquariumWorld';
 import { DecorField } from '../entities/DecorField';
 import { Fish } from '../entities/Fish';
 import { FoodPellets } from '../entities/FoodPellets';
+import { getQualityPreset } from '../assets/QualityPresets';
+import type { QualityPreset, QualityPresetId } from '../assets/QualityPresets';
 import { DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTO_IMAGE_LENGTH, STAGE_GOALS } from './config';
 import type { DecorKind, FishSpeciesId } from './config';
 import { getDayNightState, type DayNightState } from './DayNightCycle';
@@ -22,7 +25,6 @@ import { DecorPlacement } from '../systems/DecorPlacement';
 import { Hud } from '../ui/Hud';
 import { createSeededRandom } from '../utils/random';
 
-const MAX_DPR = 1.75;
 const INITIAL_SEED = 20261128;
 const AUTOSAVE_INTERVAL = 10;
 const DAY_BACKGROUND = new THREE.Color('#14211f');
@@ -41,6 +43,7 @@ const NIGHT_SPOT = new THREE.Color('#7fa9c4');
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly pipeline: RenderPipeline;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   private readonly state: GameState;
@@ -75,6 +78,9 @@ export class Game {
   private autosaveAccumulator = 0;
   private screenshotPaused = false;
   private reducedMotion = false;
+  private lastDeltaSeconds = 0;
+  private qualityId: QualityPresetId = 'high';
+  private qualityPreset: QualityPreset = getQualityPreset('high');
   private decorOpen = false;
   private selectedDecorId: string | null = null;
   private activeDecorTool: DecorKind | null = null;
@@ -103,8 +109,12 @@ export class Game {
     private readonly onLoadingProgress: (percent: number, phase: string) => void,
   ) {
     this.renderer = createRenderer(canvas);
-    this.renderer.toneMappingExposure = 1.08;
     this.renderer.transmissionResolutionScale = 0.5;
+    this.pipeline = new RenderPipeline(this.renderer, this.scene, this.camera);
+    this.qualityId = this.preferences.quality;
+    this.qualityPreset = getQualityPreset(this.qualityId);
+    this.pipeline.applyPreset(this.qualityPreset);
+    this.reducedMotion = this.reducedMotionQuery.matches || this.preferences.reducedMotion;
     this.scene.background = new THREE.Color('#101a19');
     this.scene.fog = new THREE.Fog('#101a19', 24, 46);
     const save = this.saveSystem.load();
@@ -142,11 +152,11 @@ export class Game {
     this.world.setSubstrate(this.state.getSnapshot().substrate);
     this.world.setLampOn(this.lampOn);
     this.world.setLampBrightness(this.lampBrightness);
-    this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
+    this.applyQualitySettings();
     this.scene.add(this.world.group, this.decorField.group, this.foodPellets.group);
     this.syncDecor();
     this.syncFish();
-    this.applyReducedMotion(this.reducedMotionQuery.matches);
+    this.applyReducedMotion(this.reducedMotion);
     this.reducedMotionQuery.addEventListener('change', this.onReducedMotionChange);
     this.onLoadingProgress(68, '正在布置水草与鱼儿…');
     if (!await this.waitForPaint()) return;
@@ -166,7 +176,8 @@ export class Game {
       (delta) => this.update(delta),
       () => this.render(),
     );
-    resizeRenderer(this.renderer, this.camera, MAX_DPR);
+    resizeRenderer(this.renderer, this.camera, this.qualityPreset.maxDpr);
+    this.pipeline.setSize();
     this.hud.setDecorState(false, null, null);
     this.hud.update(this.state.getSnapshot());
     if (this.state.getSnapshot().offlineSeconds > 1) {
@@ -215,6 +226,7 @@ export class Game {
     this.world?.dispose();
     this.assets?.dispose();
     this.environmentTarget?.dispose();
+    this.pipeline.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
     window.__THREE_GAME_TEST_HOOKS__ = undefined;
@@ -227,9 +239,10 @@ export class Game {
 
   private update(deltaSeconds: number): void {
     this.frame += 1;
+    this.lastDeltaSeconds = deltaSeconds;
     this.simulate(deltaSeconds);
 
-    resizeRenderer(this.renderer, this.camera, MAX_DPR);
+    if (resizeRenderer(this.renderer, this.camera, this.qualityPreset.maxDpr)) this.pipeline.setSize();
     this.cameraRig.update();
 
     this.hudAccumulator += deltaSeconds;
@@ -328,7 +341,7 @@ export class Game {
   }
 
   private render(): void {
-    this.renderer.render(this.scene, this.camera);
+    this.pipeline.render(this.lastDeltaSeconds);
   }
 
   private handleIntent(intent: GameIntent): void {
@@ -407,7 +420,7 @@ export class Game {
       this.preferences.audio.muted = muted;
       savePreferences(this.preferences);
       this.hud.setMuted(muted);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
     } else if (intent.type === 'toggle-lamp') {
       this.lampOn = !this.lampOn;
       this.preferences.lamp.on = this.lampOn;
@@ -415,7 +428,7 @@ export class Game {
       this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
       this.world.setLampOn(this.lampOn);
       this.hud.setLampOn(this.lampOn);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
     } else if (intent.type === 'set-lamp-brightness') {
       this.lampBrightness = Math.max(0, Math.min(1, intent.value));
       this.preferences.lamp.brightness = this.lampBrightness;
@@ -423,7 +436,7 @@ export class Game {
       this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
       this.world.setLampBrightness(this.lampBrightness);
       this.hud.setLampBrightness(this.lampBrightness);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
     } else if (intent.type === 'toggle-settings') {
       this.setSettingsOpen(!this.settingsOpen);
     } else if (intent.type === 'close-settings') {
@@ -434,7 +447,20 @@ export class Game {
       if (group === 'master') this.audio.setMasterVolume(this.preferences.audio.master);
       else this.audio.setGroupVolume(group, this.preferences.audio[group]);
       savePreferences(this.preferences);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+    } else if (intent.type === 'set-quality') {
+      this.qualityId = intent.quality;
+      this.preferences.quality = intent.quality;
+      this.applyQualitySettings();
+      savePreferences(this.preferences);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.hud.showFeedback(`画质已切换为${this.qualityPreset.name}。`);
+    } else if (intent.type === 'set-reduced-motion') {
+      this.preferences.reducedMotion = intent.enabled;
+      this.reducedMotion = this.reducedMotionQuery.matches || this.preferences.reducedMotion;
+      this.applyReducedMotion(this.reducedMotion);
+      savePreferences(this.preferences);
+      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
     } else if (intent.type === 'start-tutorial') {
       this.setTutorialOpen(true);
     } else if (intent.type === 'complete-tutorial') {
@@ -450,7 +476,10 @@ export class Game {
       this.hud.toggleUi();
     } else if (intent.type === 'feed') {
       const result = this.state.feed(this.rng);
-      if (result.ok) this.audio.playSfx('feed-sprinkle');
+      if (result.ok) {
+        this.audio.playSfx('feed-sprinkle');
+        this.world.triggerFeeding(this.state.getSnapshot().food);
+      }
       this.hud.showFeedback(result.ok ? '已撒下 5 粒饲料，鱼儿正在过来。' : '投喂冷却中，请稍等。');
     } else if (intent.type === 'maintain-filter') {
       const result = this.state.maintainFilter();
@@ -823,6 +852,32 @@ export class Game {
     }
   }
 
+  private applyQualitySettings(): void {
+    this.qualityPreset = getQualityPreset(this.qualityId);
+    const preset = this.qualityPreset;
+    this.renderer.shadowMap.enabled = preset.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    for (const light of [this.keyLight, this.lampLight]) {
+      if (!light) continue;
+      light.castShadow = preset.shadows;
+      light.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      light.shadow.map?.dispose();
+      light.shadow.map = null;
+      light.shadow.needsUpdate = true;
+    }
+    resizeRenderer(this.renderer, this.camera, preset.maxDpr);
+    this.pipeline.setSize();
+    this.pipeline.applyPreset(preset);
+    this.renderer.toneMappingExposure = preset.exposure;
+    this.scene.environmentIntensity = preset.environmentIntensity;
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.near = preset.fogNear;
+      this.scene.fog.far = preset.fogFar;
+    }
+    this.world?.setQuality(preset);
+    this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
+  }
+
   private applyDayNight(state: DayNightState): void {
     this.currentDayNight = state;
     const daylight = state.daylight;
@@ -847,18 +902,18 @@ export class Game {
       this.aquariumLight.color.copy(NIGHT_SPOT).lerp(DAY_SPOT, daylight);
     }
     if (this.lampLight) {
-      const lampIntensity = this.lampOn ? this.lampBrightness * 120 : 0;
+      const lampIntensity = this.lampOn ? this.lampBrightness * 90 : 0;
       this.lampLight.intensity = lampIntensity;
     }
 
     (this.scene.background as THREE.Color).copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
-      this.scene.fog.near = 20 + daylight * 4;
-      this.scene.fog.far = 38 + daylight * 8;
+      this.scene.fog.near = this.qualityPreset.fogNear - 4 + daylight * 4;
+      this.scene.fog.far = this.qualityPreset.fogFar - 8 + daylight * 8;
     }
-    this.renderer.toneMappingExposure = 0.88 + daylight * 0.2;
-    this.scene.environmentIntensity = 0.18 + daylight * 0.3;
+    this.renderer.toneMappingExposure = this.qualityPreset.exposure * (0.82 + daylight * 0.18);
+    this.scene.environmentIntensity = this.qualityPreset.environmentIntensity * (0.55 + daylight * 0.45);
     this.world.setDaylight(daylight);
   }
 
@@ -998,7 +1053,7 @@ export class Game {
   }
 
   private readonly onReducedMotionChange = (event: MediaQueryListEvent) => {
-    this.applyReducedMotion(event.matches);
+    this.applyReducedMotion(event.matches || this.preferences.reducedMotion);
   };
 
   private applyReducedMotion(enabled: boolean): void {
@@ -1051,6 +1106,8 @@ export class Game {
       elapsed: snapshot.elapsedSeconds,
       paused: snapshot.paused || this.screenshotPaused || this.photoMode,
       reducedMotion: this.reducedMotion,
+      quality: this.qualityId,
+      post: this.pipeline.diagnostics(),
       dayNight: {
         timeOfDay: this.currentDayNight?.timeOfDay ?? 0,
         clock: this.currentDayNight?.clock ?? '08:00',
@@ -1150,7 +1207,7 @@ export class Game {
         clientHeight: this.canvas.clientHeight,
         width: this.canvas.width,
         height: this.canvas.height,
-        dpr: Math.min(window.devicePixelRatio || 1, MAX_DPR),
+        dpr: Math.min(window.devicePixelRatio || 1, this.qualityPreset.maxDpr),
       },
     };
   }

@@ -1,3 +1,5 @@
+import { getQualityPreset } from '../assets/QualityPresets';
+import type { QualityPresetId } from '../assets/QualityPresets';
 import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, MAX_PHOTOS, STAGE_GOALS, SUBSTRATE_DEFINITIONS, TANKS, TANK_DECOR_LIMITS } from '../game/config';
 import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from '../game/config';
 import { GROWTH_STAGE_LABELS, goalProgress, growthProgressFor, growthStageFor } from '../game/GameState';
@@ -66,6 +68,9 @@ export class Hud {
   private readonly settingsDialog = this.getElement<HTMLDialogElement>('#settings-dialog');
   private readonly closeSettingsButton = this.getElement<HTMLButtonElement>('#close-settings');
   private readonly settingsMuteButton = this.getElement<HTMLButtonElement>('#settings-mute');
+  private readonly settingsMotionButton = this.getElement<HTMLButtonElement>('#settings-motion');
+  private readonly qualityDescription = this.getElement('#quality-description');
+  private readonly qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.quality-option'));
   private readonly restartTutorialButton = this.getElement<HTMLButtonElement>('#restart-tutorial');
   private readonly volumeInputs = new Map<'master' | 'ambience' | 'music' | 'sfx', HTMLInputElement>();
   private readonly volumeOutputs = new Map<'master' | 'ambience' | 'music' | 'sfx', HTMLOutputElement>();
@@ -179,6 +184,8 @@ export class Hud {
     this.settingsDialog.addEventListener('close', this.onSettingsDialogClose);
     this.settingsDialog.addEventListener('click', this.onSettingsBackdrop);
     this.settingsMuteButton.addEventListener('click', this.onSettingsMute);
+    this.settingsMotionButton.addEventListener('click', this.onSettingsMotion);
+    for (const button of this.qualityButtons) button.addEventListener('click', this.onQualityOption);
     this.restartTutorialButton.addEventListener('click', this.onRestartTutorial);
     this.emptyStateAction.addEventListener('click', this.onEmptyStateAction);
     this.decorToggle.addEventListener('click', this.onToggleDecor);
@@ -358,7 +365,11 @@ export class Hud {
     else this.tutorial.close();
   }
 
-  updateSettings(audio: AudioPreferences, lamp?: { on: boolean; brightness: number }): void {
+  updateSettings(
+    audio: AudioPreferences,
+    lamp?: { on: boolean; brightness: number },
+    graphics?: { quality: QualityPresetId; reducedMotion: boolean },
+  ): void {
     for (const [group, input] of this.volumeInputs) {
       const value = Math.round(audio[group] * 100);
       input.value = String(value);
@@ -369,6 +380,15 @@ export class Hud {
     if (lamp) {
       this.setLampOn(lamp.on);
       this.setLampBrightness(lamp.brightness);
+    }
+    if (graphics) {
+      for (const button of this.qualityButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.quality === graphics.quality));
+      }
+      const preset = getQualityPreset(graphics.quality);
+      this.qualityDescription.textContent = `${preset.description} · ${preset.target}`;
+      this.settingsMotionButton.setAttribute('aria-pressed', String(graphics.reducedMotion));
+      this.settingsMotionButton.textContent = `减少动态：${graphics.reducedMotion ? '开' : '关'}`;
     }
   }
 
@@ -561,6 +581,9 @@ export class Hud {
     this.closeSettingsButton.removeEventListener('click', this.onCloseSettings);
     this.settingsDialog.removeEventListener('close', this.onSettingsDialogClose);
     this.settingsDialog.removeEventListener('click', this.onSettingsBackdrop);
+    this.settingsMuteButton.removeEventListener('click', this.onSettingsMute);
+    this.settingsMotionButton.removeEventListener('click', this.onSettingsMotion);
+    for (const button of this.qualityButtons) button.removeEventListener('click', this.onQualityOption);
     this.restartTutorialButton.removeEventListener('click', this.onRestartTutorial);
     this.emptyStateAction.removeEventListener('click', this.onEmptyStateAction);
     this.tutorial.dispose();
@@ -1128,6 +1151,14 @@ export class Hud {
   private readonly onToggleSettings = () => this.emit({ type: 'toggle-settings' });
   private readonly onCloseSettings = () => this.emit({ type: 'close-settings' });
   private readonly onSettingsMute = () => this.emit({ type: 'toggle-mute' });
+  private readonly onSettingsMotion = () => {
+    const enabled = this.settingsMotionButton.getAttribute('aria-pressed') !== 'true';
+    this.emit({ type: 'set-reduced-motion', enabled });
+  };
+  private readonly onQualityOption = (event: Event) => {
+    const quality = (event.currentTarget as HTMLElement).dataset.quality as QualityPresetId | undefined;
+    if (quality) this.emit({ type: 'set-quality', quality });
+  };
   private readonly onRestartTutorial = () => {
     this.emit({ type: 'start-tutorial' });
     this.closeSettings();

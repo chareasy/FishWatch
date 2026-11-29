@@ -368,6 +368,19 @@
             <output id="lamp-brightness-value" for="lamp-brightness">80%</output>
           </div>
         </section>
+        <section class="settings-section" aria-labelledby="graphics-title">
+          <div class="section-heading">
+            <h3 id="graphics-title">画质</h3>
+            <button id="settings-motion" class="care-button" type="button" aria-pressed="false">减少动态：关</button>
+          </div>
+          <div class="quality-options" role="group" aria-label="画质预设">
+            <button class="care-button quality-option" type="button" data-quality="eco" aria-pressed="false">节能</button>
+            <button class="care-button quality-option" type="button" data-quality="balanced" aria-pressed="false">均衡</button>
+            <button class="care-button quality-option" type="button" data-quality="high" aria-pressed="false">高清</button>
+            <button class="care-button quality-option" type="button" data-quality="cinematic" aria-pressed="false">影院</button>
+          </div>
+          <p id="quality-description" class="quality-description"></p>
+        </section>
         <section class="settings-section" aria-labelledby="help-title">
           <div class="section-heading"><h3 id="help-title">帮助</h3></div>
           <button id="restart-tutorial" class="care-button settings-help-button" type="button">重新查看新手教程</button>

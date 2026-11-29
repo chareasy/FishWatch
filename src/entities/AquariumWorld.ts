@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AquariumAssets } from '../assets/AquariumAssets';
+import type { QualityPreset } from '../assets/QualityPresets';
 import type { SubstrateKind, TankDefinition } from '../game/config';
 import { SUBSTRATE_DEFINITIONS } from '../game/config';
 import { createSeededRandom } from '../utils/random';
@@ -56,12 +57,20 @@ export class AquariumWorld {
   private lampOn = true;
   private lampBrightness = 0.8;
   private lampGroup: THREE.Group | null = null;
+  private lightShaft: THREE.Mesh<THREE.ConeGeometry, THREE.ShaderMaterial> | null = null;
+  private causticsDetail: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private readonly ripples: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly rippleLife: number[] = [];
+  private quality: QualityPreset | null = null;
+  private causticOpacity = 0.14;
+  private lastUpdateTime = 0;
 
   constructor(
     private readonly tank: TankDefinition,
     private readonly assets: AquariumAssets,
   ) {
     this.group.add(this.createRoomFloor());
+    this.group.add(this.createFloorGlow());
     this.group.add(this.createCabinet());
     this.group.add(this.createBackdrop());
     this.group.add(this.createTankFrame());
@@ -74,6 +83,11 @@ export class AquariumWorld {
     this.group.add(this.waterSurface);
     this.caustics = this.createCaustics();
     this.group.add(this.caustics);
+    this.causticsDetail = this.createCausticDetail();
+    this.group.add(this.causticsDetail);
+    this.lightShaft = this.createLightShaft();
+    this.group.add(this.lightShaft);
+    this.createRipples();
     this.bubbles = this.createBubbles();
     this.group.add(this.bubbles);
     this.suspendedParticles = this.createSuspendedParticles();
@@ -84,12 +98,22 @@ export class AquariumWorld {
   update(elapsedSeconds: number): void {
     const time = this.reducedMotion ? 0 : elapsedSeconds;
     this.waterSurface.position.y = this.tank.height - 0.12 + Math.sin(time * 0.8) * 0.006;
-    this.assets.waterNormal.offset.set(time * 0.012, time * -0.008);
+    this.assets.waterNormal.offset.set(time * 0.014, time * -0.01);
     this.assets.causticMap.offset.set(time * 0.018, time * 0.011);
-    const causticPulse = 0.088 + (Math.sin(time * 0.45) + 1) * 0.025;
-    this.caustics.material.opacity = 0.012 + this.daylight * causticPulse;
+    const causticPulse = 0.9 + (Math.sin(time * 0.45) + 1) * 0.08;
+    this.caustics.material.opacity = this.causticOpacity * causticPulse;
     this.caustics.material.color.copy(NIGHT_CAUSTIC).lerp(DAY_CAUSTIC, this.daylight);
-    this.suspendedParticles.material.opacity = 0.055 + this.daylight * 0.245;
+    if (this.causticsDetail) {
+      this.causticsDetail.material.opacity = this.causticOpacity * 0.48 * causticPulse;
+      this.causticsDetail.material.color.copy(NIGHT_CAUSTIC).lerp(DAY_CAUSTIC, this.daylight);
+    }
+    this.suspendedParticles.material.opacity = (0.05 + this.daylight * 0.22) * (this.quality?.suspendedParticles ? 1 : 0);
+    if (this.lightShaft) {
+      this.lightShaft.material.uniforms.uStrength.value = this.lampOn ? this.lampBrightness : 0;
+    }
+    const frameDelta = Math.max(0, time - this.lastUpdateTime);
+    this.lastUpdateTime = time;
+    this.updateRipples(frameDelta);
 
     for (let index = 0; index < this.bubbleSeeds.length; index += 1) {
       const seed = this.bubbleSeeds[index];
@@ -152,20 +176,40 @@ export class AquariumWorld {
     this.updateLampVisual();
   }
 
+  setQuality(preset: QualityPreset): void {
+    this.quality = preset;
+    this.water.material.opacity = preset.waterOpacity;
+    this.suspendedParticles.visible = preset.suspendedParticles;
+    if (this.causticsDetail) this.causticsDetail.visible = preset.postProcessing && preset.shadows;
+    if (this.lightShaft) this.lightShaft.visible = preset.shadows;
+    this.updateCaustics();
+  }
+
+  triggerFeeding(points: ReadonlyArray<{ x: number; z: number }>): void {
+    for (let index = 0; index < Math.min(points.length, this.ripples.length); index += 1) {
+      const ripple = this.ripples[index];
+      ripple.position.set(points[index].x, this.tank.height - 0.105, points[index].z);
+      ripple.visible = true;
+      this.rippleLife[index] = 1;
+    }
+  }
+
   private updateLampVisual(): void {
     if (!this.lampGroup) return;
     this.lampGroup.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (mesh.isMesh && mesh.material instanceof THREE.MeshStandardMaterial && mesh.material.emissive) {
-        mesh.material.emissiveIntensity = this.lampOn ? this.lampBrightness * 2.5 : 0;
+        mesh.material.emissiveIntensity = this.lampOn ? 0.2 + this.lampBrightness * 0.45 : 0;
       }
     });
   }
 
   private updateCaustics(): void {
-    if (this.caustics) {
-      const lampBoost = this.lampOn ? this.lampBrightness * 0.45 : 0;
-      this.caustics.material.opacity = 0.08 + this.daylight * 0.1 + lampBoost;
+    const lampBoost = this.lampOn ? this.lampBrightness * 0.3 : 0;
+    const detailBoost = this.quality?.postProcessing ? 1.15 : 1;
+    this.causticOpacity = (0.035 + this.daylight * 0.09 + lampBoost) * detailBoost;
+    if (this.lightShaft) {
+      this.lightShaft.material.uniforms.uStrength.value = this.lampOn ? this.lampBrightness : 0;
     }
   }
 
@@ -196,6 +240,23 @@ export class AquariumWorld {
     floor.position.y = -1.08;
     floor.receiveShadow = true;
     return floor;
+  }
+
+  private createFloorGlow(): THREE.Mesh {
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.tank.width * 2.8, this.tank.depth * 3.2),
+      this.own(new THREE.MeshBasicMaterial({
+        map: this.assets.floorGlowMap,
+        transparent: true,
+        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })),
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = -1.07;
+    glow.renderOrder = 0;
+    return glow;
   }
 
   private createCabinet(): THREE.Group {
@@ -371,10 +432,15 @@ export class AquariumWorld {
   private createSubstrate(): THREE.Group {
     const substrate = new THREE.Group();
     const substrateDef = SUBSTRATE_DEFINITIONS[this.substrate];
-    const substrateMaterial = new THREE.MeshStandardMaterial({
-      color: substrateDef.color, roughness: 0.93, metalness: 0.03,
-    });
-    this.ownedMaterials.push(substrateMaterial);
+    const substrateMaterial = this.own(new THREE.MeshStandardMaterial({
+      map: this.assets.sandMap,
+      normalMap: this.assets.sandNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      color: substrateDef.color,
+      roughness: 0.93,
+      metalness: 0.02,
+      envMapIntensity: 0.45,
+    }));
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(this.tank.width - 0.12, 0.13, this.tank.depth - 0.12),
       substrateMaterial,
@@ -467,11 +533,117 @@ export class AquariumWorld {
     return caustics;
   }
 
+  private createCausticDetail(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+    const detail = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.tank.width - 0.5, this.tank.depth - 0.5),
+      this.own(new THREE.MeshBasicMaterial({
+        map: this.assets.causticMap,
+        color: '#dff3d2',
+        transparent: true,
+        opacity: 0.05,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })),
+    );
+    detail.rotation.x = -Math.PI / 2;
+    detail.rotation.z = 0.42;
+    detail.scale.set(1.15, 1.15, 1);
+    detail.position.y = 0.182;
+    detail.renderOrder = 2;
+    detail.visible = false;
+    return detail;
+  }
+
+  private createLightShaft(): THREE.Mesh<THREE.ConeGeometry, THREE.ShaderMaterial> {
+    const height = this.tank.height + 0.2;
+    const material = this.own(new THREE.ShaderMaterial({
+      uniforms: {
+        uStrength: { value: 0 },
+        uHeight: { value: height },
+        uColor: { value: new THREE.Color('#e8f6dc') },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uHeight;
+        varying float vY;
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        void main() {
+          vY = position.y / uHeight + 0.5;
+          vNormalView = normalize(normalMatrix * normal);
+          vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+          vViewDir = normalize(-viewPosition.xyz);
+          gl_Position = projectionMatrix * viewPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uStrength;
+        uniform vec3 uColor;
+        varying float vY;
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        void main() {
+          float beam = smoothstep(0.0, 0.16, vY) * (1.0 - smoothstep(0.7, 1.0, vY) * 0.3);
+          float facing = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+          beam *= smoothstep(0.0, 0.55, facing);
+          gl_FragColor = vec4(uColor * beam * uStrength * 0.05, 1.0);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }));
+    const shaft = new THREE.Mesh(
+      new THREE.ConeGeometry(this.tank.width * 0.34, height, 32, 1, true),
+      material,
+    );
+    shaft.position.set(0, this.tank.height / 2 + 0.1, -0.04);
+    shaft.renderOrder = 6;
+    shaft.visible = false;
+    return shaft;
+  }
+
+  private createRipples(): void {
+    const geometry = new THREE.RingGeometry(0.05, 0.075, 32);
+    for (let index = 0; index < 6; index += 1) {
+      const ripple = new THREE.Mesh(geometry, this.own(new THREE.MeshBasicMaterial({
+        color: '#c7e9dc', transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      })));
+      ripple.rotation.x = -Math.PI / 2;
+      ripple.position.y = this.tank.height - 0.105;
+      ripple.renderOrder = 7;
+      ripple.visible = false;
+      this.ripples.push(ripple);
+      this.rippleLife.push(0);
+      this.group.add(ripple);
+    }
+  }
+
+  private updateRipples(deltaSeconds: number): void {
+    for (let index = 0; index < this.ripples.length; index += 1) {
+      const life = this.rippleLife[index];
+      if (life <= 0) continue;
+      const nextLife = Math.max(0, life - deltaSeconds * 0.85);
+      this.rippleLife[index] = nextLife;
+      const ripple = this.ripples[index];
+      if (nextLife <= 0) {
+        ripple.visible = false;
+        ripple.material.opacity = 0;
+        continue;
+      }
+      const progress = 1 - nextLife;
+      ripple.scale.setScalar(1 + progress * 4.5);
+      ripple.material.opacity = (1 - progress) * 0.26;
+    }
+  }
+
   private createBubbles(): THREE.InstancedMesh {
     const random = createSeededRandom(833);
     const material = this.own(new THREE.MeshPhysicalMaterial({
-      color: '#d3eee3', roughness: 0.08, metalness: 0.15,
-      transparent: true, opacity: 0.22, depthWrite: false,
+      color: '#d3eee3', roughness: 0.06, metalness: 0.12,
+      transparent: true, opacity: 0.3, depthWrite: false,
+      clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.2,
     }));
     const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), material, 30);
     bubbles.frustumCulled = false;

@@ -311,6 +311,10 @@ h1 {
   font-size: 0.78rem;
 }
 
+.status-heading button {
+  pointer-events: auto;
+}
+
 .status-dot {
   width: 7px;
   height: 7px;
@@ -2075,6 +2079,31 @@ h1 {
 .settings-help-button {
   width: 100%;
   margin-top: 8px;
+}
+
+.quality-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.quality-option {
+  min-height: 40px;
+  font-size: 0.62rem;
+}
+
+.quality-option[aria-pressed="true"] {
+  color: #dce8d6;
+  border-color: #a9c8a1;
+  background: rgba(169, 200, 161, 0.16);
+}
+
+.quality-description {
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 0.62rem;
+  line-height: 1.45;
 }
 
 @media (max-width: 760px), (pointer: coarse) {

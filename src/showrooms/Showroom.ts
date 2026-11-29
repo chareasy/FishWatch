@@ -14,11 +14,12 @@ import type { EffectId, ShowroomId } from '../assets/AssetCatalog';
 import { createDecorAsset } from '../assets/DecorFactory';
 import { createAquariumEffect } from '../assets/Effects';
 import type { AquariumEffect } from '../assets/Effects';
-import { QUALITY_PRESETS } from '../assets/QualityPresets';
+import { getQualityPreset, QUALITY_PRESETS } from '../assets/QualityPresets';
 import type { QualityPresetId } from '../assets/QualityPresets';
 import { GameAudio } from '../assets/GameAudio';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
+import { RenderPipeline } from '../core/RenderPipeline';
 import { AquariumWorld } from '../entities/AquariumWorld';
 import { DecorField } from '../entities/DecorField';
 import { Fish } from '../entities/Fish';
@@ -74,6 +75,7 @@ declare global {
 
 export class Showroom {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly pipeline: RenderPipeline;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 120);
   private readonly controls: OrbitControls;
@@ -115,6 +117,8 @@ export class Showroom {
   ) {
     this.renderer = createRenderer(canvas);
     this.renderer.transmissionResolutionScale = 0.5;
+    this.pipeline = new RenderPipeline(this.renderer, this.scene, this.camera);
+    this.pipeline.applyPreset(getQualityPreset('high'));
     this.scene.background = new THREE.Color('#0c1614');
     this.scene.fog = new THREE.Fog('#0c1614', 24, 46);
     this.scene.add(this.content);
@@ -190,6 +194,7 @@ export class Showroom {
     (this.selectionHalo?.material as THREE.Material | undefined)?.dispose();
     this.assets?.dispose();
     this.environmentTarget?.dispose();
+    this.pipeline.dispose();
     this.renderer.dispose();
     this.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.shell?.remove();
@@ -576,6 +581,8 @@ export class Showroom {
   private applyQualityPreset(id: QualityPresetId): void {
     const preset = QUALITY_PRESETS.find((item) => item.id === id)!;
     resizeRenderer(this.renderer, this.camera, preset.maxDpr);
+    this.pipeline.setSize();
+    this.pipeline.applyPreset(preset);
     this.renderer.shadowMap.enabled = preset.shadows;
     this.keyLight.castShadow = preset.shadows;
     this.keyLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
@@ -655,7 +662,7 @@ export class Showroom {
   }
 
   private render(): void {
-    this.renderer.render(this.scene, this.camera);
+    this.pipeline.render(0);
     this.publishDiagnostics();
   }
 
@@ -664,6 +671,7 @@ export class Showroom {
       ? QUALITY_PRESETS.find((item) => item.id === this.selectedId)?.maxDpr ?? 1.5
       : this.canvas.clientWidth < 700 ? 1.5 : 1.75;
     resizeRenderer(this.renderer, this.camera, maxDpr);
+    this.pipeline.setSize();
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (width > 900) this.camera.setViewOffset(width, height, -Math.min(170, width * 0.12), 0, width, height);

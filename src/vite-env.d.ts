@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 import type { AudioDiagnostics } from './assets/GameAudio';
+import type { QualityPresetId } from './assets/QualityPresets';
+import type { RenderPipelineDiagnostics } from './core/RenderPipeline';
 import type { DecorKind, FishSpeciesId, SubstrateKind } from './game/config';
 import type { DayPhase } from './game/DayNightCycle';
 import type { CollectionEvent, GrowthStage } from './game/types';
@@ -11,6 +13,8 @@ interface ThreeGameDiagnostics {
   elapsed: number;
   paused: boolean;
   reducedMotion: boolean;
+  quality: QualityPresetId;
+  post: RenderPipelineDiagnostics;
   dayNight: {
     timeOfDay: number;
     clock: string;

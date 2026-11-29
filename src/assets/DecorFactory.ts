@@ -143,6 +143,15 @@ export function createDecorModel(kind: DecorKind, assets: AquariumAssets, seed =
   const group = new THREE.Group();
   group.userData.decorKind = kind;
   const definition = DECOR_DEFINITIONS[kind];
+  const contact = new THREE.Mesh(
+    new THREE.PlaneGeometry(definition.width * 1.25, definition.depth * 1.35),
+    assets.contactShadow,
+  );
+  contact.rotation.x = -Math.PI / 2;
+  contact.position.y = 0.012;
+  contact.renderOrder = 1;
+  group.add(contact);
+
   if (kind === 'rock') {
     const geometry = rockGeometry();
     const rock = new THREE.Mesh(geometry, assets.rock);

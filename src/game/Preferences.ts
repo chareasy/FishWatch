@@ -6,6 +6,8 @@ export interface AudioPreferences {
   muted: boolean;
 }
 
+import type { QualityPresetId } from '../assets/QualityPresets';
+
 export interface LampPreferences {
   on: boolean;
   brightness: number;
@@ -15,6 +17,8 @@ export interface Preferences {
   tutorialCompleted: boolean;
   audio: AudioPreferences;
   lamp: LampPreferences;
+  quality: QualityPresetId;
+  reducedMotion: boolean;
 }
 
 const PREFERENCES_KEY = 'fishwatch2-preferences-v1';
@@ -32,14 +36,31 @@ const DEFAULT_LAMP: LampPreferences = {
   brightness: 0.8,
 };
 
+function isQualityPresetId(value: unknown): value is QualityPresetId {
+  return value === 'eco' || value === 'balanced' || value === 'high' || value === 'cinematic';
+}
+
+function defaultQuality(): QualityPresetId {
+  if (typeof window === 'undefined') return 'high';
+  return window.matchMedia('(pointer: coarse)').matches ? 'balanced' : 'high';
+}
+
+function defaultPreferences(): Preferences {
+  return {
+    tutorialCompleted: false,
+    audio: { ...DEFAULT_AUDIO },
+    lamp: { ...DEFAULT_LAMP },
+    quality: defaultQuality(),
+    reducedMotion: false,
+  };
+}
+
 export function loadPreferences(): Preferences {
   try {
     const raw = localStorage.getItem(PREFERENCES_KEY);
-    if (!raw) return { tutorialCompleted: false, audio: { ...DEFAULT_AUDIO }, lamp: { ...DEFAULT_LAMP } };
+    if (!raw) return defaultPreferences();
     const parsed = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) {
-      return { tutorialCompleted: false, audio: { ...DEFAULT_AUDIO }, lamp: { ...DEFAULT_LAMP } };
-    }
+    if (typeof parsed !== 'object' || parsed === null) return defaultPreferences();
     return {
       tutorialCompleted: typeof parsed.tutorialCompleted === 'boolean' ? parsed.tutorialCompleted : false,
       audio: {
@@ -53,9 +74,11 @@ export function loadPreferences(): Preferences {
         on: typeof parsed.lamp?.on === 'boolean' ? parsed.lamp.on : DEFAULT_LAMP.on,
         brightness: typeof parsed.lamp?.brightness === 'number' ? Math.max(0, Math.min(1, parsed.lamp.brightness)) : DEFAULT_LAMP.brightness,
       },
+      quality: isQualityPresetId(parsed.quality) ? parsed.quality : defaultQuality(),
+      reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false,
     };
   } catch {
-    return { tutorialCompleted: false, audio: { ...DEFAULT_AUDIO }, lamp: { ...DEFAULT_LAMP } };
+    return defaultPreferences();
   }
 }
 
