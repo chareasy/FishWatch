@@ -242,7 +242,7 @@ export class AquariumWorld {
 
   private updateLampVisual(): void {
     if (this.pool) {
-      const lamp = this.lampOn ? 0.22 + this.lampBrightness * 0.28 : 0.12;
+      const lamp = this.lampOn ? 0.08 + this.lampBrightness * 0.1 : 0.04;
       this.pool.material.opacity = lamp * (0.5 + this.daylight * 0.5);
     }
     if (!this.lampGroup) return;
@@ -316,7 +316,7 @@ export class AquariumWorld {
       this.own(new THREE.MeshBasicMaterial({
         map: this.assets.floorGlowMap,
         transparent: true,
-        opacity: 0.1,
+        opacity: 0.05,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })),
@@ -694,7 +694,7 @@ export class AquariumWorld {
           float beam = smoothstep(0.0, 0.16, vY) * (1.0 - smoothstep(0.7, 1.0, vY) * 0.3);
           float facing = abs(dot(normalize(vNormalView), normalize(vViewDir)));
           beam *= smoothstep(0.0, 0.55, facing);
-          gl_FragColor = vec4(uColor * beam * uStrength * 0.026, 1.0);
+          gl_FragColor = vec4(uColor * beam * uStrength * 0.012, 1.0);
         }
       `,
       transparent: true,
