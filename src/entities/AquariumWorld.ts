@@ -11,6 +11,27 @@ const CLEAR_WATER = new THREE.Color('#3b7772');
 const POOR_WATER = new THREE.Color('#4a6650');
 const NIGHT_CAUSTIC = new THREE.Color('#6f9fb0');
 const DAY_CAUSTIC = new THREE.Color('#d8f0c8');
+/**
+ * Soft warm pool that always sits behind the aquarium. The sprite is
+ * repositioned relative to the camera every frame so the backdrop light reads
+ * from any orbit angle, and it can never occlude the tank.
+ */
+function poolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas 2D is unavailable');
+  const gradient = context.createRadialGradient(128, 128, 8, 128, 128, 128);
+  gradient.addColorStop(0, 'rgba(255, 205, 158, 0.4)');
+  gradient.addColorStop(0.5, 'rgba(255, 194, 142, 0.13)');
+  gradient.addColorStop(1, 'rgba(255, 188, 134, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 256, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
 function backdropTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -48,6 +69,10 @@ export class AquariumWorld {
   private readonly transform = new THREE.Object3D();
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly backdropMap = backdropTexture();
+  private readonly poolMap = poolTexture();
+  private pool: THREE.Sprite | null = null;
+  private readonly poolTarget = new THREE.Vector3(0, 1.9, 0);
+  private readonly poolDirection = new THREE.Vector3();
   private reducedMotion = false;
   private daylight = 1;
   private waterQuality = 100;
@@ -69,6 +94,7 @@ export class AquariumWorld {
     private readonly tank: TankDefinition,
     private readonly assets: AquariumAssets,
   ) {
+    this.group.add(this.createPool());
     this.group.add(this.createRoomFloor());
     this.group.add(this.createFloorGlow());
     this.group.add(this.createCabinet());
@@ -137,7 +163,19 @@ export class AquariumWorld {
 
   setDaylight(value: number): void {
     this.daylight = THREE.MathUtils.clamp(value, 0, 1);
+    this.updateLampVisual();
     this.updateWaterAppearance();
+  }
+
+  /** Keeps the warm backdrop pool behind the tank for the current camera. */
+  updateBackdrop(cameraPosition: THREE.Vector3): void {
+    if (!this.pool) return;
+    this.poolDirection.copy(cameraPosition).sub(this.poolTarget);
+    this.poolDirection.y = 0;
+    if (this.poolDirection.lengthSq() < 0.0001) return;
+    this.poolDirection.normalize();
+    this.pool.position.copy(this.poolTarget).addScaledVector(this.poolDirection, -8.5);
+    this.pool.position.y = 1.9;
   }
 
   setWaterQuality(quality: number): void {
@@ -195,6 +233,10 @@ export class AquariumWorld {
   }
 
   private updateLampVisual(): void {
+    if (this.pool) {
+      const lamp = this.lampOn ? 0.22 + this.lampBrightness * 0.28 : 0.12;
+      this.pool.material.opacity = lamp * (0.5 + this.daylight * 0.5);
+    }
     if (!this.lampGroup) return;
     this.lampGroup.traverse((child) => {
       const mesh = child as THREE.Mesh;
@@ -223,6 +265,7 @@ export class AquariumWorld {
   dispose(): void {
     disposeObject3D(this.group, false);
     this.backdropMap.dispose();
+    this.poolMap.dispose();
     for (const material of this.ownedMaterials) material.dispose();
   }
 
@@ -231,10 +274,27 @@ export class AquariumWorld {
     return material;
   }
 
+  private createPool(): THREE.Sprite {
+    const material = this.own(new THREE.SpriteMaterial({
+      map: this.poolMap,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    }));
+    const pool = new THREE.Sprite(material);
+    pool.scale.set(10, 5.8, 1);
+    pool.position.set(0, 1.9, -7.5);
+    pool.renderOrder = -2;
+    this.pool = pool;
+    return pool;
+  }
+
   private createRoomFloor(): THREE.Mesh {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      this.own(new THREE.MeshStandardMaterial({ color: '#141b19', roughness: 0.88 })),
+      this.own(new THREE.MeshStandardMaterial({ color: '#2c352f', roughness: 0.88 })),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -1.08;
@@ -248,7 +308,7 @@ export class AquariumWorld {
       this.own(new THREE.MeshBasicMaterial({
         map: this.assets.floorGlowMap,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.22,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })),
@@ -278,7 +338,7 @@ export class AquariumWorld {
     cabinet.add(plinth);
 
     const doorMaterial = this.own(new THREE.MeshStandardMaterial({
-      color: '#241e18', roughness: 0.68,
+      color: '#3a2e24', roughness: 0.55,
     }));
     const door = new THREE.Mesh(
       new THREE.PlaneGeometry(this.tank.width * 0.72, 0.62),
@@ -300,7 +360,7 @@ export class AquariumWorld {
       new THREE.PlaneGeometry(this.tank.width - 0.08, this.tank.height),
       this.own(new THREE.MeshStandardMaterial({
         map: this.backdropMap,
-        color: '#a2b0a2',
+        color: '#c2cbb8',
         roughness: 1,
       })),
     );

@@ -45,7 +45,7 @@ const GradeShader = {
       color.rgb = (color.rgb - 0.5) * uContrast + 0.5;
 
       float distanceFromCenter = distance(vUv, vec2(0.5));
-      float vignette = smoothstep(0.82, 0.26, distanceFromCenter);
+      float vignette = smoothstep(1.18, 0.52, distanceFromCenter);
       color.rgb *= mix(1.0, vignette, uVignette);
 
       float grain = hash(vUv * 1024.0 + fract(uTime * 13.0)) - 0.5;
@@ -55,6 +55,14 @@ const GradeShader = {
     }
   `,
 };
+
+export interface GradeBias {
+  vignetteScale: number;
+  saturation: number;
+  contrast: number;
+}
+
+export const NEUTRAL_GRADE_BIAS: GradeBias = { vignetteScale: 1, saturation: 0, contrast: 1 };
 
 export interface RenderPipelineDiagnostics {
   enabled: boolean;
@@ -73,6 +81,7 @@ export class RenderPipeline {
   private readonly gradePass: ShaderPass;
   private readonly outputPass: OutputPass;
   private preset: QualityPreset | null = null;
+  private gradeBias: GradeBias = { ...NEUTRAL_GRADE_BIAS };
   private enabled = false;
 
   constructor(
@@ -107,10 +116,21 @@ export class RenderPipeline {
     this.bloomPass.threshold = preset.bloomThreshold;
     this.fxaaPass.enabled = this.enabled && preset.antialias === 'fxaa';
     this.smaaPass.enabled = this.enabled && preset.antialias === 'smaa';
-    this.gradePass.uniforms.uVignette.value = preset.vignette;
-    this.gradePass.uniforms.uGrain.value = preset.grain;
-    this.gradePass.uniforms.uSaturation.value = preset.saturation;
-    this.gradePass.uniforms.uContrast.value = preset.contrast;
+    this.applyGrade();
+  }
+
+  /** Ambience presets bias the shared grade without editing each quality preset. */
+  setGradeBias(bias: Partial<GradeBias>): void {
+    this.gradeBias = { ...this.gradeBias, ...bias };
+    this.applyGrade();
+  }
+
+  private applyGrade(): void {
+    if (!this.preset) return;
+    this.gradePass.uniforms.uVignette.value = this.preset.vignette * this.gradeBias.vignetteScale;
+    this.gradePass.uniforms.uGrain.value = this.preset.grain;
+    this.gradePass.uniforms.uSaturation.value = this.preset.saturation + this.gradeBias.saturation;
+    this.gradePass.uniforms.uContrast.value = this.preset.contrast * this.gradeBias.contrast;
   }
 
   setSize(): void {

@@ -17,8 +17,8 @@ import type { DecorKind, FishSpeciesId } from './config';
 import { getDayNightState, type DayNightState } from './DayNightCycle';
 import { GROWTH_STAGE_LABELS, GameState, growthProgressFor, growthScaleFor, growthStageFor } from './GameState';
 import { SaveSystem } from './SaveSystem';
-import { loadPreferences, savePreferences } from './Preferences';
-import type { Preferences } from './Preferences';
+import { loadPreferences, savePreferences, SCENE_BRIGHTNESS_RANGE } from './Preferences';
+import type { AmbiencePresetId, Preferences } from './Preferences';
 import type { FoodPelletState, GameIntent, GameSnapshot } from './types';
 import { CameraRig } from '../systems/CameraRig';
 import { DecorPlacement } from '../systems/DecorPlacement';
@@ -27,19 +27,66 @@ import { createSeededRandom } from '../utils/random';
 
 const INITIAL_SEED = 20261128;
 const AUTOSAVE_INTERVAL = 10;
-const DAY_BACKGROUND = new THREE.Color('#14211f');
-const NIGHT_BACKGROUND = new THREE.Color('#071015');
-const DAY_KEY = new THREE.Color('#fff0d2');
+const DAY_BACKGROUND = new THREE.Color('#26332f');
+const NIGHT_BACKGROUND = new THREE.Color('#142427');
 const NIGHT_KEY = new THREE.Color('#8fb7d8');
 const TWILIGHT_KEY = new THREE.Color('#ffc58e');
-const DAY_SKY = new THREE.Color('#dceade');
-const NIGHT_SKY = new THREE.Color('#68879b');
-const DAY_GROUND = new THREE.Color('#26332c');
-const NIGHT_GROUND = new THREE.Color('#101b20');
-const DAY_FILL = new THREE.Color('#9fcac5');
-const NIGHT_FILL = new THREE.Color('#52778c');
+const DAY_SKY = new THREE.Color('#eaf3e9');
+const NIGHT_SKY = new THREE.Color('#7f9caf');
+const DAY_GROUND = new THREE.Color('#3d4a40');
+const NIGHT_GROUND = new THREE.Color('#1e2c2f');
+const NIGHT_FILL = new THREE.Color('#5b7f92');
+function skyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas 2D is unavailable');
+  const gradient = context.createLinearGradient(0, 0, 0, 512);
+  gradient.addColorStop(0, '#182123');
+  gradient.addColorStop(0.35, '#26322e');
+  gradient.addColorStop(0.52, '#3a4741');
+  gradient.addColorStop(0.66, '#445049');
+  gradient.addColorStop(1, '#222b27');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 1024, 512);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 const DAY_SPOT = new THREE.Color('#d8f0df');
 const NIGHT_SPOT = new THREE.Color('#7fa9c4');
+
+interface AmbienceProfile {
+  label: string;
+  exposure: number;
+  environment: number;
+  keyColor: THREE.Color;
+  fillColor: THREE.Color;
+  saturation: number;
+  vignetteScale: number;
+}
+
+/** Player-facing mood presets: they bias exposure, key/fill tint and grade. */
+const AMBIENCE_PROFILES: Record<AmbiencePresetId, AmbienceProfile> = {
+  cozy: {
+    label: '温馨暖光', exposure: 1.0, environment: 1.0,
+    keyColor: new THREE.Color('#ffe4bc'), fillColor: new THREE.Color('#a9cbd2'),
+    saturation: 0.02, vignetteScale: 0.8,
+  },
+  fresh: {
+    label: '清爽日光', exposure: 1.08, environment: 1.12,
+    keyColor: new THREE.Color('#fff4dc'), fillColor: new THREE.Color('#bcdde6'),
+    saturation: 0.01, vignetteScale: 0.7,
+  },
+  calm: {
+    label: '静谧夜色', exposure: 0.95, environment: 0.92,
+    keyColor: new THREE.Color('#d5e4ef'), fillColor: new THREE.Color('#8fb3c4'),
+    saturation: -0.02, vignetteScale: 1.0,
+  },
+};
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -70,6 +117,7 @@ export class Game {
   private keyLight: THREE.DirectionalLight | null = null;
   private hemisphereLight: THREE.HemisphereLight | null = null;
   private fillLight: THREE.DirectionalLight | null = null;
+  private bounceLight: THREE.DirectionalLight | null = null;
   private aquariumLight: THREE.SpotLight | null = null;
   private lampLight: THREE.SpotLight | null = null;
   private currentDayNight: DayNightState | null = null;
@@ -103,6 +151,9 @@ export class Game {
   private musicStarted = false;
   private lampOn = true;
   private lampBrightness = 0.8;
+  private sceneBrightness = 1;
+  private ambience: AmbiencePresetId = 'cozy';
+  private gradeBiasAmbience: AmbiencePresetId | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -115,8 +166,8 @@ export class Game {
     this.qualityPreset = getQualityPreset(this.qualityId);
     this.pipeline.applyPreset(this.qualityPreset);
     this.reducedMotion = this.reducedMotionQuery.matches || this.preferences.reducedMotion;
-    this.scene.background = new THREE.Color('#101a19');
-    this.scene.fog = new THREE.Fog('#101a19', 24, 46);
+    this.scene.background = skyTexture();
+    this.scene.fog = new THREE.Fog('#1d2a28', 26, 56);
     const save = this.saveSystem.load();
     this.state = new GameState(save);
     if (save) {
@@ -129,6 +180,8 @@ export class Game {
     this.audio.setMuted(this.preferences.audio.muted);
     this.lampOn = this.preferences.lamp.on;
     this.lampBrightness = this.preferences.lamp.brightness;
+    this.sceneBrightness = this.preferences.scene.brightness;
+    this.ambience = this.preferences.scene.ambience;
     this.onLoadingProgress(8, '正在初始化水族箱…');
   }
 
@@ -180,6 +233,7 @@ export class Game {
     this.pipeline.setSize();
     this.hud.setDecorState(false, null, null);
     this.hud.update(this.state.getSnapshot());
+    this.syncSettings();
     if (this.state.getSnapshot().offlineSeconds > 1) {
       const minutes = Math.floor(this.state.getSnapshot().offlineSeconds / 60);
       this.hud.showFeedback(`欢迎回来，已结算 ${minutes} 分钟离线成长（最多 30 分钟）。`);
@@ -226,6 +280,7 @@ export class Game {
     this.world?.dispose();
     this.assets?.dispose();
     this.environmentTarget?.dispose();
+    if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
     this.pipeline.dispose();
     this.renderer.dispose();
     window.__THREE_GAME_DIAGNOSTICS__ = undefined;
@@ -244,6 +299,7 @@ export class Game {
 
     if (resizeRenderer(this.renderer, this.camera, this.qualityPreset.maxDpr)) this.pipeline.setSize();
     this.cameraRig.update();
+    this.world.updateBackdrop(this.camera.position);
 
     this.hudAccumulator += deltaSeconds;
     if (this.hudAccumulator >= 0.2) {
@@ -420,7 +476,7 @@ export class Game {
       this.preferences.audio.muted = muted;
       savePreferences(this.preferences);
       this.hud.setMuted(muted);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.syncSettings();
     } else if (intent.type === 'toggle-lamp') {
       this.lampOn = !this.lampOn;
       this.preferences.lamp.on = this.lampOn;
@@ -428,7 +484,7 @@ export class Game {
       this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
       this.world.setLampOn(this.lampOn);
       this.hud.setLampOn(this.lampOn);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.syncSettings();
     } else if (intent.type === 'set-lamp-brightness') {
       this.lampBrightness = Math.max(0, Math.min(1, intent.value));
       this.preferences.lamp.brightness = this.lampBrightness;
@@ -436,7 +492,7 @@ export class Game {
       this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
       this.world.setLampBrightness(this.lampBrightness);
       this.hud.setLampBrightness(this.lampBrightness);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.syncSettings();
     } else if (intent.type === 'toggle-settings') {
       this.setSettingsOpen(!this.settingsOpen);
     } else if (intent.type === 'close-settings') {
@@ -447,20 +503,35 @@ export class Game {
       if (group === 'master') this.audio.setMasterVolume(this.preferences.audio.master);
       else this.audio.setGroupVolume(group, this.preferences.audio[group]);
       savePreferences(this.preferences);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.syncSettings();
     } else if (intent.type === 'set-quality') {
       this.qualityId = intent.quality;
       this.preferences.quality = intent.quality;
       this.applyQualitySettings();
       savePreferences(this.preferences);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.syncSettings();
       this.hud.showFeedback(`画质已切换为${this.qualityPreset.name}。`);
+    } else if (intent.type === 'set-scene-brightness') {
+      this.sceneBrightness = Math.max(
+        SCENE_BRIGHTNESS_RANGE.min,
+        Math.min(SCENE_BRIGHTNESS_RANGE.max, intent.value),
+      );
+      this.preferences.scene.brightness = this.sceneBrightness;
+      savePreferences(this.preferences);
+      this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
+      this.syncSettings();
+    } else if (intent.type === 'set-ambience') {
+      this.ambience = intent.ambience;
+      this.preferences.scene.ambience = this.ambience;
+      savePreferences(this.preferences);
+      this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
+      this.syncSettings();
     } else if (intent.type === 'set-reduced-motion') {
       this.preferences.reducedMotion = intent.enabled;
       this.reducedMotion = this.reducedMotionQuery.matches || this.preferences.reducedMotion;
       this.applyReducedMotion(this.reducedMotion);
       savePreferences(this.preferences);
-      this.hud.updateSettings(this.preferences.audio, this.preferences.lamp, { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion });
+      this.syncSettings();
     } else if (intent.type === 'start-tutorial') {
       this.setTutorialOpen(true);
     } else if (intent.type === 'complete-tutorial') {
@@ -878,23 +949,36 @@ export class Game {
     this.applyDayNight(this.currentDayNight ?? getDayNightState(this.state.getSnapshot().elapsedSeconds));
   }
 
+  private syncSettings(): void {
+    this.hud.updateSettings(
+      this.preferences.audio,
+      this.preferences.lamp,
+      { quality: this.qualityId, reducedMotion: this.preferences.reducedMotion },
+      { brightness: this.sceneBrightness, ambience: this.ambience },
+    );
+  }
+
   private applyDayNight(state: DayNightState): void {
     this.currentDayNight = state;
     const daylight = state.daylight;
     const twilight = state.twilight;
+    const profile = AMBIENCE_PROFILES[this.ambience];
 
     if (this.hemisphereLight) {
-      this.hemisphereLight.intensity = 0.3 + daylight * 1.25;
+      this.hemisphereLight.intensity = 0.5 + daylight * 1.25;
       this.hemisphereLight.color.copy(NIGHT_SKY).lerp(DAY_SKY, daylight);
       this.hemisphereLight.groundColor.copy(NIGHT_GROUND).lerp(DAY_GROUND, daylight);
     }
     if (this.keyLight) {
-      this.keyLight.intensity = 0.1 + daylight * 2.7;
-      this.keyLight.color.copy(NIGHT_KEY).lerp(DAY_KEY, daylight).lerp(TWILIGHT_KEY, twilight * 0.58);
+      this.keyLight.intensity = 0.22 + daylight * 2.8;
+      this.keyLight.color.copy(NIGHT_KEY).lerp(profile.keyColor, daylight).lerp(TWILIGHT_KEY, twilight * 0.4);
     }
     if (this.fillLight) {
-      this.fillLight.intensity = 0.16 + daylight * 0.59;
-      this.fillLight.color.copy(NIGHT_FILL).lerp(DAY_FILL, daylight);
+      this.fillLight.intensity = 0.3 + daylight * 0.85;
+      this.fillLight.color.copy(NIGHT_FILL).lerp(profile.fillColor, daylight);
+    }
+    if (this.bounceLight) {
+      this.bounceLight.intensity = 0.3 + daylight * 0.5;
     }
     if (this.aquariumLight) {
       const baseIntensity = 2 + daylight * 8;
@@ -906,23 +990,33 @@ export class Game {
       this.lampLight.intensity = lampIntensity;
     }
 
-    (this.scene.background as THREE.Color).copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
+    this.scene.backgroundIntensity = 0.5 + daylight * 0.5;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
       this.scene.fog.near = this.qualityPreset.fogNear - 4 + daylight * 4;
       this.scene.fog.far = this.qualityPreset.fogFar - 8 + daylight * 8;
     }
-    this.renderer.toneMappingExposure = this.qualityPreset.exposure * (0.82 + daylight * 0.18);
-    this.scene.environmentIntensity = this.qualityPreset.environmentIntensity * (0.55 + daylight * 0.45);
+    this.renderer.toneMappingExposure =
+      this.qualityPreset.exposure * profile.exposure * this.sceneBrightness * (0.94 + daylight * 0.06);
+    this.scene.environmentIntensity =
+      this.qualityPreset.environmentIntensity * profile.environment * (0.8 + daylight * 0.2);
+    if (this.gradeBiasAmbience !== this.ambience) {
+      this.gradeBiasAmbience = this.ambience;
+      this.pipeline.setGradeBias({
+        vignetteScale: profile.vignetteScale,
+        saturation: profile.saturation,
+        contrast: 1,
+      });
+    }
     this.world.setDaylight(daylight);
   }
 
   private createLighting(): void {
-    const hemisphere = new THREE.HemisphereLight('#dceade', '#26332c', 1.55);
+    const hemisphere = new THREE.HemisphereLight('#eaf3e9', '#3d4a40', 1.75);
     this.hemisphereLight = hemisphere;
     this.scene.add(hemisphere);
 
-    const keyLight = new THREE.DirectionalLight('#fff0d2', 2.8);
+    const keyLight = new THREE.DirectionalLight('#ffe8c6', 3.0);
     keyLight.position.set(-4, 9, 6);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -936,10 +1030,17 @@ export class Game {
     this.keyLight = keyLight;
     this.scene.add(keyLight);
 
-    const fill = new THREE.DirectionalLight('#9fcac5', 0.75);
+    const fill = new THREE.DirectionalLight('#a9cbd2', 1.15);
     fill.position.set(5, 3, -4);
     this.fillLight = fill;
     this.scene.add(fill);
+
+    // Low frontal bounce: lifts the cabinet face and the glass rim so the tank
+    // reads as an object standing in a room rather than a cut-out in the dark.
+    const bounce = new THREE.DirectionalLight('#dfe6d8', 0.8);
+    bounce.position.set(0, 2.2, 7);
+    this.bounceLight = bounce;
+    this.scene.add(bounce);
 
     const aquariumLight = new THREE.SpotLight('#d8f0df', 10, 18, 0.68, 0.75, 2);
     aquariumLight.position.set(0, 8, 1);
@@ -1120,6 +1221,8 @@ export class Game {
         keyIntensity: this.keyLight?.intensity ?? 0,
         hemisphereIntensity: this.hemisphereLight?.intensity ?? 0,
         exposure: this.renderer.toneMappingExposure,
+        sceneBrightness: this.sceneBrightness,
+        ambience: this.ambience,
       },
       tank: {
         id: snapshot.activeTankId,

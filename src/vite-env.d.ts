@@ -27,6 +27,8 @@ interface ThreeGameDiagnostics {
     keyIntensity: number;
     hemisphereIntensity: number;
     exposure: number;
+    sceneBrightness: number;
+    ambience: 'cozy' | 'fresh' | 'calm';
   };
   tank: {
     id: string;

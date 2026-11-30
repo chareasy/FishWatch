@@ -1,4 +1,5 @@
 import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from './config';
+import type { AmbiencePresetId } from './Preferences';
 
 export type GrowthStage = 'juvenile' | 'subadult' | 'adult';
 export type CollectionTab = 'species' | 'events' | 'photos' | 'goals' | 'tanks' | 'observations';
@@ -158,6 +159,8 @@ export type GameIntent =
   | { type: 'close-settings' }
   | { type: 'set-volume'; group: 'master' | 'ambience' | 'music' | 'sfx'; value: number }
   | { type: 'set-quality'; quality: 'eco' | 'balanced' | 'high' | 'cinematic' }
+  | { type: 'set-scene-brightness'; value: number }
+  | { type: 'set-ambience'; ambience: AmbiencePresetId }
   | { type: 'set-reduced-motion'; enabled: boolean }
   | { type: 'start-tutorial' }
   | { type: 'complete-tutorial' }

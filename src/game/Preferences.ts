@@ -13,10 +13,19 @@ export interface LampPreferences {
   brightness: number;
 }
 
+export type AmbiencePresetId = 'cozy' | 'fresh' | 'calm';
+
+export interface ScenePreferences {
+  /** Multiplier on the renderer exposure, so players can lift the whole view. */
+  brightness: number;
+  ambience: AmbiencePresetId;
+}
+
 export interface Preferences {
   tutorialCompleted: boolean;
   audio: AudioPreferences;
   lamp: LampPreferences;
+  scene: ScenePreferences;
   quality: QualityPresetId;
   reducedMotion: boolean;
 }
@@ -36,8 +45,19 @@ const DEFAULT_LAMP: LampPreferences = {
   brightness: 0.8,
 };
 
+const DEFAULT_SCENE: ScenePreferences = {
+  brightness: 1,
+  ambience: 'cozy',
+};
+
+export const SCENE_BRIGHTNESS_RANGE = { min: 0.75, max: 1.35 } as const;
+
 function isQualityPresetId(value: unknown): value is QualityPresetId {
   return value === 'eco' || value === 'balanced' || value === 'high' || value === 'cinematic';
+}
+
+function isAmbiencePresetId(value: unknown): value is AmbiencePresetId {
+  return value === 'cozy' || value === 'fresh' || value === 'calm';
 }
 
 function defaultQuality(): QualityPresetId {
@@ -50,6 +70,7 @@ function defaultPreferences(): Preferences {
     tutorialCompleted: false,
     audio: { ...DEFAULT_AUDIO },
     lamp: { ...DEFAULT_LAMP },
+    scene: { ...DEFAULT_SCENE },
     quality: defaultQuality(),
     reducedMotion: false,
   };
@@ -73,6 +94,12 @@ export function loadPreferences(): Preferences {
       lamp: {
         on: typeof parsed.lamp?.on === 'boolean' ? parsed.lamp.on : DEFAULT_LAMP.on,
         brightness: typeof parsed.lamp?.brightness === 'number' ? Math.max(0, Math.min(1, parsed.lamp.brightness)) : DEFAULT_LAMP.brightness,
+      },
+      scene: {
+        brightness: typeof parsed.scene?.brightness === 'number'
+          ? Math.max(SCENE_BRIGHTNESS_RANGE.min, Math.min(SCENE_BRIGHTNESS_RANGE.max, parsed.scene.brightness))
+          : DEFAULT_SCENE.brightness,
+        ambience: isAmbiencePresetId(parsed.scene?.ambience) ? parsed.scene.ambience : DEFAULT_SCENE.ambience,
       },
       quality: isQualityPresetId(parsed.quality) ? parsed.quality : defaultQuality(),
       reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false,

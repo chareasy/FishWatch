@@ -5,9 +5,15 @@ import type { DecorKind, FishSpeciesId, SubstrateKind, TankId } from '../game/co
 import { GROWTH_STAGE_LABELS, goalProgress, growthProgressFor, growthStageFor } from '../game/GameState';
 import { fishTrait } from '../game/Traits';
 import { getDayNightState } from '../game/DayNightCycle';
-import type { AudioPreferences } from '../game/Preferences';
+import type { AmbiencePresetId, AudioPreferences } from '../game/Preferences';
 import type { CollectionEvent, CollectionTab, GameIntent, GameSnapshot } from '../game/types';
 import { Tutorial } from './Tutorial';
+
+const AMBIENCE_DESCRIPTIONS: Record<AmbiencePresetId, string> = {
+  cozy: '暖色主光与身后墙面光斑，适合长时间放松观看。',
+  fresh: '更亮更清爽的日光，鱼群与底砂的通透度更高。',
+  calm: '压低整体亮度并偏冷，适合夜间安静地看鱼。',
+};
 
 interface GrowthRow {
   root: HTMLElement;
@@ -71,6 +77,10 @@ export class Hud {
   private readonly settingsMotionButton = this.getElement<HTMLButtonElement>('#settings-motion');
   private readonly qualityDescription = this.getElement('#quality-description');
   private readonly qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.quality-option'));
+  private readonly ambienceDescription = this.getElement('#ambience-description');
+  private readonly ambienceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.ambience-option'));
+  private readonly sceneBrightnessInput = this.getElement<HTMLInputElement>('#scene-brightness');
+  private readonly sceneBrightnessOutput = this.getElement<HTMLOutputElement>('#scene-brightness-value');
   private readonly restartTutorialButton = this.getElement<HTMLButtonElement>('#restart-tutorial');
   private readonly volumeInputs = new Map<'master' | 'ambience' | 'music' | 'sfx', HTMLInputElement>();
   private readonly volumeOutputs = new Map<'master' | 'ambience' | 'music' | 'sfx', HTMLOutputElement>();
@@ -186,6 +196,9 @@ export class Hud {
     this.settingsMuteButton.addEventListener('click', this.onSettingsMute);
     this.settingsMotionButton.addEventListener('click', this.onSettingsMotion);
     for (const button of this.qualityButtons) button.addEventListener('click', this.onQualityOption);
+    for (const button of this.ambienceButtons) button.addEventListener('click', this.onAmbienceOption);
+    this.sceneBrightnessInput.addEventListener('input', this.onSceneBrightnessInput);
+    this.sceneBrightnessInput.addEventListener('change', this.onSceneBrightnessChange);
     this.restartTutorialButton.addEventListener('click', this.onRestartTutorial);
     this.emptyStateAction.addEventListener('click', this.onEmptyStateAction);
     this.decorToggle.addEventListener('click', this.onToggleDecor);
@@ -369,6 +382,7 @@ export class Hud {
     audio: AudioPreferences,
     lamp?: { on: boolean; brightness: number },
     graphics?: { quality: QualityPresetId; reducedMotion: boolean },
+    scene?: { brightness: number; ambience: AmbiencePresetId },
   ): void {
     for (const [group, input] of this.volumeInputs) {
       const value = Math.round(audio[group] * 100);
@@ -389,6 +403,15 @@ export class Hud {
       this.qualityDescription.textContent = `${preset.description} · ${preset.target}`;
       this.settingsMotionButton.setAttribute('aria-pressed', String(graphics.reducedMotion));
       this.settingsMotionButton.textContent = `减少动态：${graphics.reducedMotion ? '开' : '关'}`;
+    }
+    if (scene) {
+      const percent = Math.round(scene.brightness * 100);
+      this.sceneBrightnessInput.value = String(percent);
+      this.sceneBrightnessOutput.textContent = `${percent}%`;
+      for (const button of this.ambienceButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.ambience === scene.ambience));
+      }
+      this.ambienceDescription.textContent = AMBIENCE_DESCRIPTIONS[scene.ambience];
     }
   }
 
@@ -584,6 +607,9 @@ export class Hud {
     this.settingsMuteButton.removeEventListener('click', this.onSettingsMute);
     this.settingsMotionButton.removeEventListener('click', this.onSettingsMotion);
     for (const button of this.qualityButtons) button.removeEventListener('click', this.onQualityOption);
+    for (const button of this.ambienceButtons) button.removeEventListener('click', this.onAmbienceOption);
+    this.sceneBrightnessInput.removeEventListener('input', this.onSceneBrightnessInput);
+    this.sceneBrightnessInput.removeEventListener('change', this.onSceneBrightnessChange);
     this.restartTutorialButton.removeEventListener('click', this.onRestartTutorial);
     this.emptyStateAction.removeEventListener('click', this.onEmptyStateAction);
     this.tutorial.dispose();
@@ -1158,6 +1184,19 @@ export class Hud {
   private readonly onQualityOption = (event: Event) => {
     const quality = (event.currentTarget as HTMLElement).dataset.quality as QualityPresetId | undefined;
     if (quality) this.emit({ type: 'set-quality', quality });
+  };
+  private readonly onAmbienceOption = (event: Event) => {
+    const ambience = (event.currentTarget as HTMLElement).dataset.ambience as AmbiencePresetId | undefined;
+    if (ambience) this.emit({ type: 'set-ambience', ambience });
+  };
+  private readonly onSceneBrightnessInput = (event: Event) => {
+    const value = Number((event.currentTarget as HTMLInputElement).value) / 100;
+    this.sceneBrightnessOutput.textContent = `${Math.round(value * 100)}%`;
+    this.emit({ type: 'set-scene-brightness', value });
+  };
+  private readonly onSceneBrightnessChange = (event: Event) => {
+    const value = Number((event.currentTarget as HTMLInputElement).value) / 100;
+    this.emit({ type: 'set-scene-brightness', value });
   };
   private readonly onRestartTutorial = () => {
     this.emit({ type: 'start-tutorial' });

@@ -368,6 +368,22 @@
             <output id="lamp-brightness-value" for="lamp-brightness">80%</output>
           </div>
         </section>
+        <section class="settings-section" aria-labelledby="scene-title">
+          <div class="section-heading">
+            <h3 id="scene-title">场景</h3>
+          </div>
+          <div class="quality-options ambience-options" role="group" aria-label="场景氛围">
+            <button class="care-button ambience-option" type="button" data-ambience="cozy" aria-pressed="true">温馨暖光</button>
+            <button class="care-button ambience-option" type="button" data-ambience="fresh" aria-pressed="false">清爽日光</button>
+            <button class="care-button ambience-option" type="button" data-ambience="calm" aria-pressed="false">静谧夜色</button>
+          </div>
+          <div class="volume-setting">
+            <label for="scene-brightness">场景亮度</label>
+            <input id="scene-brightness" type="range" min="75" max="135" step="5" value="100" />
+            <output id="scene-brightness-value" for="scene-brightness">100%</output>
+          </div>
+          <p id="ambience-description" class="quality-description"></p>
+        </section>
         <section class="settings-section" aria-labelledby="graphics-title">
           <div class="section-heading">
             <h3 id="graphics-title">画质</h3>

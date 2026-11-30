@@ -70,8 +70,8 @@ button {
   padding: 26px;
   border: 1px solid rgba(218, 235, 221, 0.14);
   border-radius: 22px;
-  background: rgba(20, 36, 32, 0.88);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+  background: rgba(27, 46, 40, 0.84);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(18px);
 }
 
@@ -2029,9 +2029,10 @@ h1 {
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 20px;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(214, 232, 216, 0.16);
   border-radius: 16px;
-  background: rgba(15, 27, 25, 0.96);
+  background: rgba(26, 44, 39, 0.94);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(18px);
   color: var(--ink);
 }
@@ -2097,6 +2098,10 @@ h1 {
   color: #dce8d6;
   border-color: #a9c8a1;
   background: rgba(169, 200, 161, 0.16);
+}
+
+.ambience-options {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .quality-description {
