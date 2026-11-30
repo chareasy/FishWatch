@@ -39,11 +39,33 @@ const BODY_PROFILES: Record<FishSpeciesDefinition['shape'], BodyStation[]> = {
   ],
 };
 
+function smoothStations(stations: BodyStation[], samples = 26): BodyStation[] {
+  const profile = new THREE.CatmullRomCurve3(
+    stations.map(([x, height, , centerY]) => new THREE.Vector3(x, height, centerY)),
+  );
+  const depth = new THREE.CatmullRomCurve3(
+    stations.map(([x, , depthRatio]) => new THREE.Vector3(x, depthRatio, 0)),
+  );
+  const result: BodyStation[] = [];
+  for (let index = 0; index <= samples; index += 1) {
+    const t = index / samples;
+    const point = profile.getPoint(t);
+    result.push([
+      point.x,
+      Math.max(0.008, point.y),
+      Math.max(0.32, depth.getPoint(t).y),
+      point.z,
+    ]);
+  }
+  return result;
+}
+
 function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeometry {
-  const stations = BODY_PROFILES[shape];
-  const radialSegments = 24;
+  const stations = smoothStations(BODY_PROFILES[shape]);
+  const radialSegments = 28;
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
   const minX = stations[0][0];
   const maxX = stations[stations.length - 1][0];
@@ -61,6 +83,9 @@ function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeomet
         Math.cos(angle) * height * depthRatio * round,
       );
       uvs.push(u, THREE.MathUtils.clamp(0.5 + Math.sin(angle) * 0.5, 0, 1));
+      // Countershading: darker along the back, paler towards the belly.
+      const shade = 0.95 - Math.sin(angle) * 0.1 + (1 - u) * 0.02;
+      colors.push(shade, shade, shade);
     }
   }
 
@@ -76,10 +101,12 @@ function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeomet
   const tailCenter = positions.length / 3;
   positions.push(stations[0][0], stations[0][3], 0);
   uvs.push(0, 0.5);
+  colors.push(0.97, 0.97, 0.97);
   const headCenter = positions.length / 3;
   const lastStation = stations[stations.length - 1];
   positions.push(lastStation[0], lastStation[3], 0);
   uvs.push(1, 0.5);
+  colors.push(0.94, 0.94, 0.94);
   const headRing = (stations.length - 1) * stride;
   for (let segment = 0; segment < radialSegments; segment += 1) {
     indices.push(tailCenter, segment, segment + 1);
@@ -89,6 +116,7 @@ function bodyGeometry(shape: FishSpeciesDefinition['shape']): THREE.BufferGeomet
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -490,6 +518,14 @@ export class Fish {
     iris.scale.z = 0.35;
     iris.position.set(0.357, 0.063, side * (eyeDepth + 0.021));
     this.fineDetails.add(iris);
+
+    const pupil = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0105, 10, 6),
+      this.assets.eye,
+    );
+    pupil.scale.z = 0.4;
+    pupil.position.set(0.359, 0.063, side * (eyeDepth + 0.025));
+    this.fineDetails.add(pupil);
 
     const glint = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 4), this.assets.eyeGlint);
     glint.position.set(0.363, 0.072, side * (eyeDepth + 0.029));

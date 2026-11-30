@@ -79,24 +79,66 @@ function driftwoodGeometry(): THREE.BufferGeometry {
 }
 
 function leafGeometry(): THREE.BufferGeometry {
-  const segments = 9;
+  const segments = 10;
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
   for (let index = 0; index <= segments; index += 1) {
     const t = index / segments;
-    const width = Math.sin(t * Math.PI) * 0.085 + 0.003;
+    const ripple = 1 + Math.sin(t * 18) * 0.05;
+    const width = (Math.sin(t * Math.PI) * 0.09 + 0.004) * ripple;
     const bend = t * t * 0.16;
-    positions.push(-width, t, bend, width, t, bend);
-    uvs.push(0, t, 1, t);
-    if (index < segments) {
-      const offset = index * 2;
-      indices.push(offset, offset + 1, offset + 2, offset + 1, offset + 3, offset + 2);
-    }
+    const crease = 0.014 * (1 - t * 0.4);
+    // Three vertices per row give the leaf a raised midrib and folded edges.
+    positions.push(-width, t, bend + crease * 0.35);
+    positions.push(0, t, bend - crease);
+    positions.push(width, t, bend + crease * 0.35);
+    uvs.push(0, t, 0.5, t, 1, t);
+    const shade = 0.74 + t * 0.42;
+    colors.push(shade * 0.9, shade, shade * 0.86);
+    colors.push(shade * 0.97, shade * 1.04, shade * 0.92);
+    colors.push(shade * 0.9, shade, shade * 0.86);
+  }
+  for (let index = 0; index < segments; index += 1) {
+    const a = index * 3;
+    indices.push(a, a + 1, a + 3, a + 1, a + 4, a + 3);
+    indices.push(a + 1, a + 2, a + 4, a + 2, a + 5, a + 4);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function grassBladeGeometry(): THREE.BufferGeometry {
+  const segments = 7;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  for (let index = 0; index <= segments; index += 1) {
+    const t = index / segments;
+    const width = 0.026 * (1 - t) + 0.002;
+    const lean = t * t * 0.22;
+    positions.push(-width, t, lean);
+    positions.push(width, t, lean);
+    uvs.push(0, t, 1, t);
+    const shade = 0.68 + t * 0.5;
+    colors.push(shade * 0.88, shade, shade * 0.8);
+    colors.push(shade * 0.88, shade, shade * 0.8);
+  }
+  for (let index = 0; index < segments; index += 1) {
+    const a = index * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -237,11 +279,14 @@ export function createDecorModel(kind: DecorKind, assets: AquariumAssets, seed =
     chip.castShadow = true;
     group.add(chip);
   } else if (kind === 'hairgrass') {
-    for (let index = 0; index < 7; index += 1) {
-      const blade = new THREE.Mesh(rockGeometry(), assets.plantLeaf);
-      blade.scale.set(0.035, definition.height * (0.4 + index * 0.06), 0.02);
-      blade.position.set((index - 3) * 0.06, definition.height * 0.3, (index % 2 - 0.5) * 0.08);
-      blade.rotation.z = (index - 3) * 0.06;
+    const random = createSeededRandom(seed);
+    for (let index = 0; index < 11; index += 1) {
+      const blade = new THREE.Mesh(grassBladeGeometry(), assets.plantLeaf);
+      const height = definition.height * (0.55 + random() * 0.5);
+      blade.scale.set(1, height, 1);
+      blade.position.set((random() - 0.5) * 0.34, 0.1, (random() - 0.5) * 0.24);
+      blade.rotation.y = random() * Math.PI * 2;
+      blade.rotation.z = (random() - 0.5) * 0.5;
       blade.castShadow = true;
       group.add(blade);
     }

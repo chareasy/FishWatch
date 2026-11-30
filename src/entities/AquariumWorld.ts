@@ -6,9 +6,9 @@ import { SUBSTRATE_DEFINITIONS } from '../game/config';
 import { createSeededRandom } from '../utils/random';
 import { disposeObject3D } from '../utils/dispose';
 
-const NIGHT_WATER = new THREE.Color('#304650');
-const CLEAR_WATER = new THREE.Color('#3b7772');
-const POOR_WATER = new THREE.Color('#4a6650');
+const NIGHT_WATER = new THREE.Color('#8ac4cf');
+const CLEAR_WATER = new THREE.Color('#b3f0ea');
+const POOR_WATER = new THREE.Color('#9aa878');
 const NIGHT_CAUSTIC = new THREE.Color('#6f9fb0');
 const DAY_CAUSTIC = new THREE.Color('#d8f0c8');
 /**
@@ -48,14 +48,14 @@ function backdropTexture(): THREE.CanvasTexture {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas 2D is unavailable');
   const gradient = context.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#263d37');
-  gradient.addColorStop(0.45, '#172b27');
-  gradient.addColorStop(1, '#101c19');
+  gradient.addColorStop(0, '#a9bfaf');
+  gradient.addColorStop(0.45, '#8ba696');
+  gradient.addColorStop(1, '#6f8c7c');
   context.fillStyle = gradient;
   context.fillRect(0, 0, 256, 512);
   const random = createSeededRandom(512);
   for (let index = 0; index < 90; index += 1) {
-    context.fillStyle = `rgba(4,13,11,${0.025 + random() * 0.05})`;
+    context.fillStyle = `rgba(54,78,66,${0.02 + random() * 0.035})`;
     context.beginPath();
     context.arc(random() * 256, random() * 512, 2 + random() * 22, 0, Math.PI * 2);
     context.fill();
@@ -141,7 +141,7 @@ export class AquariumWorld {
       this.causticsDetail.material.opacity = this.causticOpacity * 0.48 * causticPulse;
       this.causticsDetail.material.color.copy(NIGHT_CAUSTIC).lerp(DAY_CAUSTIC, this.daylight);
     }
-    this.suspendedParticles.material.opacity = (0.05 + this.daylight * 0.22) * (this.quality?.suspendedParticles ? 1 : 0);
+    this.suspendedParticles.material.opacity = (0.012 + this.daylight * 0.05) * (this.quality?.suspendedParticles ? 1 : 0);
     if (this.lightShaft) {
       this.lightShaft.material.uniforms.uStrength.value = this.lampOn ? this.lampBrightness : 0;
     }
@@ -257,7 +257,7 @@ export class AquariumWorld {
   private updateCaustics(): void {
     const lampBoost = this.lampOn ? this.lampBrightness * 0.3 : 0;
     const detailBoost = this.quality?.postProcessing ? 1.15 : 1;
-    this.causticOpacity = (0.035 + this.daylight * 0.09 + lampBoost) * detailBoost;
+    this.causticOpacity = (0.05 + this.daylight * 0.15 + lampBoost * 1.2) * detailBoost;
     if (this.lightShaft) {
       this.lightShaft.material.uniforms.uStrength.value = this.lampOn ? this.lampBrightness : 0;
     }
@@ -266,8 +266,8 @@ export class AquariumWorld {
   private updateWaterAppearance(): void {
     const clarity = this.waterQuality / 100;
     const qualityColor = POOR_WATER.clone().lerp(CLEAR_WATER, clarity);
-    this.water.material.color.copy(NIGHT_WATER).lerp(qualityColor, 0.32 + this.daylight * 0.68);
-    this.water.material.opacity = 0.22 - clarity * 0.1 + (1 - this.daylight) * 0.018;
+    this.water.material.color.copy(NIGHT_WATER).lerp(qualityColor, 0.22 + this.daylight * 0.78);
+    this.water.material.opacity = 0.095 - clarity * 0.07 + (1 - this.daylight) * 0.014;
   }
 
   dispose(): void {
@@ -302,7 +302,7 @@ export class AquariumWorld {
   private createRoomFloor(): THREE.Mesh {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      this.own(new THREE.MeshStandardMaterial({ color: '#2c352f', roughness: 0.88 })),
+      this.own(new THREE.MeshStandardMaterial({ color: '#a29d8d', roughness: 0.82 })),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -1.08;
@@ -316,7 +316,7 @@ export class AquariumWorld {
       this.own(new THREE.MeshBasicMaterial({
         map: this.assets.floorGlowMap,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.1,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })),
@@ -368,7 +368,7 @@ export class AquariumWorld {
       new THREE.PlaneGeometry(this.tank.width - 0.08, this.tank.height),
       this.own(new THREE.MeshStandardMaterial({
         map: this.backdropMap,
-        color: '#c2cbb8',
+        color: '#ffffff',
         roughness: 1,
       })),
     );
@@ -608,7 +608,7 @@ export class AquariumWorld {
       new THREE.BoxGeometry(this.tank.width - 0.1, this.tank.height - 0.2, this.tank.depth - 0.1),
       this.assets.water,
     );
-    water.position.y = this.tank.height / 2;
+    water.position.y = this.tank.height / 2 - 0.02;
     water.renderOrder = 3;
     return water;
   }
@@ -694,7 +694,7 @@ export class AquariumWorld {
           float beam = smoothstep(0.0, 0.16, vY) * (1.0 - smoothstep(0.7, 1.0, vY) * 0.3);
           float facing = abs(dot(normalize(vNormalView), normalize(vViewDir)));
           beam *= smoothstep(0.0, 0.55, facing);
-          gl_FragColor = vec4(uColor * beam * uStrength * 0.05, 1.0);
+          gl_FragColor = vec4(uColor * beam * uStrength * 0.026, 1.0);
         }
       `,
       transparent: true,
@@ -780,7 +780,7 @@ export class AquariumWorld {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const particles = new THREE.Points(geometry, this.own(new THREE.PointsMaterial({
-      color: '#d5dfc4', size: 0.012, transparent: true, opacity: 0.3, depthWrite: false,
+      color: '#e8f4ea', size: 0.009, transparent: true, opacity: 0.2, depthWrite: false,
     })));
     particles.name = 'suspended-particles';
     return particles;

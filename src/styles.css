@@ -6,11 +6,11 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --ink: #e9f0e8;
-  --muted: #9aa9a1;
-  --faint: #6f8078;
+  --muted: #4f6257;
+  --faint: #6b7d71;
   --accent: #a9c8a1;
-  --line: rgba(218, 235, 221, 0.15);
-  --panel: rgba(15, 27, 25, 0.76);
+  --line: rgba(30, 54, 43, 0.14);
+  --panel: rgba(29, 47, 40, 0.6);
 }
 
 * {
@@ -236,6 +236,22 @@ h1 {
   letter-spacing: 0.01em;
 }
 
+.game-header {
+  color: #283a31;
+}
+
+.game-header .brand-block p,
+.game-header .stage-label,
+.game-header .eyebrow {
+  color: #5b6e62;
+}
+
+.brand-mark {
+  color: #2f6f57;
+  border-color: rgba(47, 111, 87, 0.28);
+  background: rgba(255, 255, 255, 0.42);
+}
+
 .brand-block p {
   margin-top: 3px;
   color: var(--muted);
@@ -296,8 +312,8 @@ h1 {
   background:
     linear-gradient(145deg, rgba(39, 59, 52, 0.56), transparent 68%),
     var(--panel);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(16px);
+  box-shadow: 0 18px 48px rgba(20, 40, 32, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(1.05);
   pointer-events: none;
 }
 
@@ -708,8 +724,8 @@ h1 {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(16px);
+  box-shadow: 0 16px 42px rgba(20, 40, 32, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(1.05);
   transform: translateX(-50%);
 }
 
@@ -1611,7 +1627,23 @@ h1 {
     font-size: 1.02rem;
   }
 
-  .brand-block p {
+  .game-header {
+  color: #283a31;
+}
+
+.game-header .brand-block p,
+.game-header .stage-label,
+.game-header .eyebrow {
+  color: #5b6e62;
+}
+
+.brand-mark {
+  color: #2f6f57;
+  border-color: rgba(47, 111, 87, 0.28);
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.brand-block p {
     font-size: 0.64rem;
   }
 
@@ -2958,4 +2990,204 @@ body.showroom-mode #loading-state {
   .showroom-stage-actions {
     top: 180px;
   }
+}
+
+/* ------------------------------------------------------------------
+   Daylight surface skin: light glass panels with dark ink so the HUD
+   reads as part of the bright room instead of a dark overlay.
+------------------------------------------------------------------ */
+.status-panel,
+.action-bar,
+.decor-panel,
+.management-dialog,
+.collection-dialog,
+.settings-dialog,
+.tutorial-card,
+.feedback-toast,
+.empty-state-hint,
+.photo-controls,
+.loading-card {
+  color: #1f3029;
+  border-color: rgba(30, 54, 43, 0.14);
+  background: rgba(250, 253, 249, 0.88);
+  box-shadow: 0 18px 48px rgba(24, 48, 36, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(20px) saturate(1.05);
+}
+
+.status-panel :is(h1, h2, h3, h4, strong, dd, dt, span, p, label, output, button, select, option, li, th, td),
+.action-bar :is(span, button, label),
+.decor-panel :is(h2, h3, span, p, label, button, output, select, option, strong),
+.management-dialog :is(h1, h2, h3, strong, span, p, label, button, select, option, li, small),
+.collection-dialog :is(h1, h2, h3, strong, span, p, label, button, select, option, li, small, figcaption, em),
+.settings-dialog :is(h1, h2, h3, strong, span, p, label, button, output, li, option),
+.tutorial-card :is(h1, h2, h3, strong, span, p, button),
+.feedback-toast,
+.empty-state-hint :is(strong, p, button),
+.photo-controls :is(strong, span, button),
+.loading-card :is(strong, span, p) {
+  color: #1f3029 !important;
+}
+
+.status-panel .status-heading,
+.status-panel .eyebrow,
+.status-panel .rhythm-row > span:first-child,
+.status-panel .growth-row > span:first-child,
+.status-panel .panel-note,
+.action-bar .action-label,
+.settings-dialog .management-intro,
+.management-dialog .management-intro,
+.collection-dialog .management-intro {
+  color: #5c6f64 !important;
+}
+
+.care-button,
+.icon-button,
+.quality-option,
+.ambience-option,
+.action-button,
+.collection-tab,
+.segmented-button {
+  color: #24372e !important;
+  border-color: rgba(30, 56, 44, 0.16) !important;
+  background: rgba(30, 56, 44, 0.055) !important;
+}
+
+.care-button:hover,
+.icon-button:hover,
+.action-button:hover,
+.quality-option:hover,
+.ambience-option:hover {
+  background: rgba(30, 56, 44, 0.11) !important;
+}
+
+.care-button[aria-pressed="true"],
+.quality-option[aria-pressed="true"],
+.ambience-option[aria-pressed="true"],
+.action-button[aria-pressed="true"],
+.collection-tab[aria-selected="true"] {
+  color: #17392c !important;
+  border-color: rgba(55, 128, 101, 0.45) !important;
+  background: rgba(86, 165, 135, 0.22) !important;
+}
+
+.status-dot {
+  background: #4f9f79;
+  box-shadow: 0 0 0 4px rgba(79, 159, 121, 0.16);
+}
+
+.status-panel .quality-track,
+.status-panel .growth-track,
+.settings-dialog .loading-progress {
+  background: rgba(30, 56, 44, 0.12);
+}
+
+.management-dialog::backdrop,
+.collection-dialog::backdrop {
+  background: rgba(20, 38, 30, 0.32);
+}
+
+.management-dialog :is(.fish-card, .tank-button, .collection-card, .goal-card, .observation-card, .showcase-card),
+.collection-dialog :is(.fish-card, .collection-card, .goal-card, .observation-card, .showcase-card, .tank-showcase) {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(30, 54, 43, 0.12);
+}
+
+.game-header :is(h1, h2, p, span, strong) {
+  color: #26382f;
+}
+
+.game-header :is(p, .eyebrow, .stage-label) {
+  color: #5d7165;
+}
+
+#decor-select {
+  color: #1f3029 !important;
+  border-color: rgba(30, 54, 43, 0.16) !important;
+  background: #ffffff !important;
+}
+
+.decor-tool,
+.substrate-option,
+.selection-actions button {
+  color: #24372e !important;
+  border-color: rgba(30, 56, 44, 0.16) !important;
+  background: rgba(30, 56, 44, 0.05) !important;
+}
+
+.decor-tool:hover,
+.substrate-option:hover,
+.selection-actions button:hover:not(:disabled) {
+  background: rgba(30, 56, 44, 0.1) !important;
+}
+
+.decor-tool[aria-pressed="true"],
+.substrate-option[aria-pressed="true"] {
+  color: #17392c !important;
+  border-color: rgba(55, 128, 101, 0.45) !important;
+  background: rgba(86, 165, 135, 0.22) !important;
+}
+
+.selection-actions button:disabled {
+  opacity: 0.4;
+}
+
+input[type="range"] {
+  accent-color: #4f9f79;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(30, 56, 44, 0.16);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #4f9f79;
+  box-shadow: 0 1px 3px rgba(20, 50, 36, 0.25);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(30, 56, 44, 0.16);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #4f9f79;
+}
+
+body.showroom-mode {
+  --line: rgba(218, 235, 221, 0.15);
+}
+
+.management-dialog :is(div, span, p, strong, em, small, label, li, th, td),
+.collection-dialog :is(div, span, p, strong, em, small, label, li, th, td, figcaption),
+.settings-dialog :is(div, span, p, strong, em, small, label, li, option) {
+  color: #1f3029;
+}
+
+.management-dialog :is(.tank-option, .fish-option, .remove-fish, .managed-fish-row, .species-card),
+.collection-dialog :is(.tank-option, .fish-option, .remove-fish, .managed-fish-row, .species-card, .collection-card, .goal-card, .observation-card, .tank-showcase-card, .photo-card) {
+  background: rgba(255, 255, 255, 0.58);
+  border-color: rgba(30, 54, 43, 0.14);
+}
+
+.management-dialog .fish-option-action {
+  color: #2f6f57;
+}
+
+#loading-state {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.55), transparent 46%),
+    #dfe9e0;
 }

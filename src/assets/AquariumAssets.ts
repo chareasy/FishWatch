@@ -493,6 +493,7 @@ export class AquariumAssets {
   }));
   readonly plantLeaf = this.material(new THREE.MeshPhysicalMaterial({
     color: '#6e9954',
+    vertexColors: true,
     roughness: 0.48,
     sheen: 0.45,
     sheenColor: new THREE.Color('#b5cf7b'),
@@ -501,6 +502,7 @@ export class AquariumAssets {
   }));
   readonly plantLeafGold = this.material(new THREE.MeshPhysicalMaterial({
     color: '#9b9b58',
+    vertexColors: true,
     roughness: 0.46,
     sheen: 0.5,
     sheenColor: new THREE.Color('#d8cb83'),
@@ -536,35 +538,35 @@ export class AquariumAssets {
     side: THREE.DoubleSide,
   }));
   readonly glass = this.material(withFresnelRim(new THREE.MeshPhysicalMaterial({
-    color: '#b8dcd4',
-    roughness: 0.04,
+    color: '#e8faf5',
+    roughness: 0.03,
     transparent: true,
-    opacity: 0.075,
+    opacity: 0.032,
     depthWrite: false,
     clearcoat: 1,
     clearcoatRoughness: 0.04,
     envMapIntensity: 1.35,
     side: THREE.DoubleSide,
-  }), '#8fcdbd', 0.42, 3.2));
+  }), '#c9f0e7', 0.18, 3.6));
   readonly water = this.material(new THREE.MeshPhysicalMaterial({
-    color: '#3e746d',
-    roughness: 0.1,
+    color: '#e2fbf9',
+    roughness: 0.06,
     transparent: true,
-    opacity: 0.12,
+    opacity: 0.02,
     depthWrite: false,
-    clearcoat: 0.85,
+    clearcoat: 0.5,
     clearcoatRoughness: 0.08,
     envMapIntensity: 1.1,
     side: THREE.BackSide,
   }));
   readonly waterSurface = this.material(new THREE.MeshPhysicalMaterial({
-    color: '#9bc9bd',
+    color: '#e6fbf7',
     normalMap: this.waterNormal,
-    normalScale: new THREE.Vector2(0.38, 0.38),
-    roughness: 0.09,
+    normalScale: new THREE.Vector2(0.52, 0.52),
+    roughness: 0.06,
     metalness: 0.08,
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.12,
     depthWrite: false,
     clearcoat: 1,
     clearcoatRoughness: 0.03,
@@ -613,6 +615,7 @@ export class AquariumAssets {
         bumpScale: 0.006,
         roughness: 0.4,
         metalness: 0.04,
+        vertexColors: true,
         clearcoat: 0.5,
         clearcoatRoughness: 0.22,
         envMapIntensity: 0.9,
@@ -626,11 +629,15 @@ export class AquariumAssets {
       this.fishFin.set(speciesId, this.material(new THREE.MeshPhysicalMaterial({
         color: species.finColor,
         map: this.fishFinRays,
-        roughness: 0.5,
+        roughness: 0.42,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.74,
         depthWrite: false,
-        clearcoat: 0.2,
+        clearcoat: 0.35,
+        iridescence: 0.22,
+        iridescenceIOR: 1.32,
+        sheen: 0.35,
+        sheenColor: new THREE.Color(species.finColor),
         side: THREE.DoubleSide,
       })));
     }

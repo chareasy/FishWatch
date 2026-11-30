@@ -1,4 +1,4 @@
-import { AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, INITIAL_SUBSTRATE, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, STAGE_GOALS, TANKS, TANK_DECOR_LIMITS } from './config';
+import { ALL_DECOR_KINDS, AQUASCAPE_TEMPLATES, DECOR_DEFINITIONS, FISH_SPECIES, INITIAL_DECOR, INITIAL_DECOR_KINDS, INITIAL_SPECIES, INITIAL_SUBSTRATE, MAX_PHOTO_IMAGE_LENGTH, MAX_PHOTOS, STAGE_GOALS, TANKS, TANK_DECOR_LIMITS } from './config';
 import type { DecorKind, FishSpeciesId, StageGoalDefinition, SubstrateKind, TankDefinition, TankId } from './config';
 import type {
   ActionResult,
@@ -614,6 +614,8 @@ export class GameState {
   private restore(save: SaveData): void {
     this.activeTankId = save.activeTankId;
     this.collection = cloneCollection(save.collection);
+    // Older saves only unlocked a few pieces; the whole catalogue is now open.
+    this.collection.unlockedDecor = [...ALL_DECOR_KINDS];
     if (!this.collection.stats) this.collection.stats = { fed: 0, filters: 0, waterChanges: 0, decorPlaced: 0, photosTaken: 0 };
     if (!this.collection.achievements) this.collection.achievements = [];
     if (!this.collection.observations) this.collection.observations = [];

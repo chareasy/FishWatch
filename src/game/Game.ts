@@ -27,14 +27,14 @@ import { createSeededRandom } from '../utils/random';
 
 const INITIAL_SEED = 20261128;
 const AUTOSAVE_INTERVAL = 10;
-const DAY_BACKGROUND = new THREE.Color('#26332f');
-const NIGHT_BACKGROUND = new THREE.Color('#142427');
+const DAY_BACKGROUND = new THREE.Color('#b2c6b9');
+const NIGHT_BACKGROUND = new THREE.Color('#26363a');
 const NIGHT_KEY = new THREE.Color('#8fb7d8');
 const TWILIGHT_KEY = new THREE.Color('#ffc58e');
-const DAY_SKY = new THREE.Color('#eaf3e9');
-const NIGHT_SKY = new THREE.Color('#7f9caf');
-const DAY_GROUND = new THREE.Color('#3d4a40');
-const NIGHT_GROUND = new THREE.Color('#1e2c2f');
+const DAY_SKY = new THREE.Color('#f7fcf5');
+const NIGHT_SKY = new THREE.Color('#8fa9bb');
+const DAY_GROUND = new THREE.Color('#7c8776');
+const NIGHT_GROUND = new THREE.Color('#2a393b');
 const NIGHT_FILL = new THREE.Color('#5b7f92');
 function skyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -43,11 +43,11 @@ function skyTexture(): THREE.CanvasTexture {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas 2D is unavailable');
   const gradient = context.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#182123');
-  gradient.addColorStop(0.35, '#26322e');
-  gradient.addColorStop(0.52, '#3a4741');
-  gradient.addColorStop(0.66, '#445049');
-  gradient.addColorStop(1, '#222b27');
+  gradient.addColorStop(0, '#b4c8ba');
+  gradient.addColorStop(0.35, '#a4b9ab');
+  gradient.addColorStop(0.52, '#93aa9c');
+  gradient.addColorStop(0.66, '#879e90');
+  gradient.addColorStop(1, '#758b7f');
   context.fillStyle = gradient;
   context.fillRect(0, 0, 1024, 512);
   const texture = new THREE.CanvasTexture(canvas);
@@ -964,20 +964,20 @@ export class Game {
     const profile = AMBIENCE_PROFILES[this.ambience];
 
     if (this.hemisphereLight) {
-      this.hemisphereLight.intensity = 0.5 + daylight * 1.25;
+      this.hemisphereLight.intensity = 0.45 + daylight * 1.1;
       this.hemisphereLight.color.copy(NIGHT_SKY).lerp(DAY_SKY, daylight);
       this.hemisphereLight.groundColor.copy(NIGHT_GROUND).lerp(DAY_GROUND, daylight);
     }
     if (this.keyLight) {
-      this.keyLight.intensity = 0.22 + daylight * 2.8;
+      this.keyLight.intensity = 0.18 + daylight * 2.4;
       this.keyLight.color.copy(NIGHT_KEY).lerp(profile.keyColor, daylight).lerp(TWILIGHT_KEY, twilight * 0.4);
     }
     if (this.fillLight) {
-      this.fillLight.intensity = 0.3 + daylight * 0.85;
+      this.fillLight.intensity = 0.28 + daylight * 0.62;
       this.fillLight.color.copy(NIGHT_FILL).lerp(profile.fillColor, daylight);
     }
     if (this.bounceLight) {
-      this.bounceLight.intensity = 0.3 + daylight * 0.5;
+      this.bounceLight.intensity = 0.26 + daylight * 0.34;
     }
     if (this.aquariumLight) {
       const baseIntensity = 2 + daylight * 8;
@@ -989,7 +989,7 @@ export class Game {
       this.lampLight.intensity = lampIntensity;
     }
 
-    this.scene.backgroundIntensity = 0.5 + daylight * 0.5;
+    this.scene.backgroundIntensity = 0.4 + daylight * 0.5;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
       this.scene.fog.near = this.qualityPreset.fogNear - 4 + daylight * 4;
@@ -1011,11 +1011,11 @@ export class Game {
   }
 
   private createLighting(): void {
-    const hemisphere = new THREE.HemisphereLight('#eaf3e9', '#3d4a40', 1.75);
+    const hemisphere = new THREE.HemisphereLight('#eef7ee', '#6f7a6b', 1.55);
     this.hemisphereLight = hemisphere;
     this.scene.add(hemisphere);
 
-    const keyLight = new THREE.DirectionalLight('#ffe8c6', 3.0);
+    const keyLight = new THREE.DirectionalLight('#fff0d8', 2.55);
     keyLight.position.set(-4, 9, 6);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -1029,14 +1029,14 @@ export class Game {
     this.keyLight = keyLight;
     this.scene.add(keyLight);
 
-    const fill = new THREE.DirectionalLight('#a9cbd2', 1.15);
+    const fill = new THREE.DirectionalLight('#c2dfe4', 0.9);
     fill.position.set(5, 3, -4);
     this.fillLight = fill;
     this.scene.add(fill);
 
     // Low frontal bounce: lifts the cabinet face and the glass rim so the tank
     // reads as an object standing in a room rather than a cut-out in the dark.
-    const bounce = new THREE.DirectionalLight('#dfe6d8', 0.8);
+    const bounce = new THREE.DirectionalLight('#eef2e4', 0.6);
     bounce.position.set(0, 2.2, 7);
     this.bounceLight = bounce;
     this.scene.add(bounce);

@@ -166,7 +166,11 @@ export const DECOR_DEFINITIONS: Record<DecorKind, DecorDefinition> = {
   hairgrass: { name: '细叶草', width: 0.55, depth: 0.42, height: 1.05, color: '#76915b', unlockHint: '完成「水景收藏」目标', layer: 'background' },
 };
 
-export const INITIAL_DECOR_KINDS: DecorKind[] = ['rock', 'plant'];
+export const ALL_DECOR_KINDS = Object.keys(DECOR_DEFINITIONS) as DecorKind[];
+
+// Every piece is available from the start; the defs keep their unlock hints for
+// flavour, but placement no longer gates on progression.
+export const INITIAL_DECOR_KINDS: DecorKind[] = [...ALL_DECOR_KINDS];
 
 export type SubstrateKind = 'sand' | 'gravel' | 'soil';
 
