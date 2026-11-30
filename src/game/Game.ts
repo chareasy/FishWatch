@@ -980,12 +980,12 @@ export class Game {
       this.bounceLight.intensity = 0.26 + daylight * 0.34;
     }
     if (this.aquariumLight) {
-      const baseIntensity = 2 + daylight * 8;
+      const baseIntensity = 1 + daylight * 4.5;
       this.aquariumLight.intensity = baseIntensity;
       this.aquariumLight.color.copy(NIGHT_SPOT).lerp(DAY_SPOT, daylight);
     }
     if (this.lampLight) {
-      const lampIntensity = this.lampOn ? this.lampBrightness * 88 : 0;
+      const lampIntensity = this.lampOn ? this.lampBrightness * 40 : 0;
       this.lampLight.intensity = lampIntensity;
     }
 
@@ -1041,13 +1041,13 @@ export class Game {
     this.bounceLight = bounce;
     this.scene.add(bounce);
 
-    const aquariumLight = new THREE.SpotLight('#d8f0df', 10, 18, 0.68, 0.75, 2);
+    const aquariumLight = new THREE.SpotLight('#d8f0df', 4, 18, 0.62, 0.8, 2);
     aquariumLight.position.set(0, 8, 1);
     aquariumLight.target.position.set(0, 0, 0);
     this.aquariumLight = aquariumLight;
     this.scene.add(aquariumLight, aquariumLight.target);
 
-    const lampLight = new THREE.SpotLight('#fff4d6', 0, 20, 0.95, 0.4, 1.2);
+    const lampLight = new THREE.SpotLight('#fff4d6', 0, 20, 0.68, 0.6, 1.4);
     lampLight.position.set(0, lampCenterHeight(this.state.activeTank) - 0.14, 0);
     lampLight.target.position.set(0, 0, 0);
     lampLight.castShadow = true;
