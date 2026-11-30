@@ -295,6 +295,7 @@ export class AquariumWorld {
     pool.scale.set(10, 5.8, 1);
     pool.position.set(0, 1.9, -7.5);
     pool.renderOrder = -2;
+    pool.visible = false;
     this.pool = pool;
     return pool;
   }
@@ -316,7 +317,7 @@ export class AquariumWorld {
       this.own(new THREE.MeshBasicMaterial({
         map: this.assets.floorGlowMap,
         transparent: true,
-        opacity: 0.05,
+        opacity: 0.03,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })),
@@ -649,7 +650,7 @@ export class AquariumWorld {
         map: this.assets.causticMap,
         color: '#dff3d2',
         transparent: true,
-        opacity: 0.05,
+        opacity: 0.03,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })),
