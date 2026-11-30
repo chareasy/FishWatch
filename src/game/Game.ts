@@ -6,7 +6,7 @@ import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { RenderPipeline } from '../core/RenderPipeline';
-import { AquariumWorld } from '../entities/AquariumWorld';
+import { AquariumWorld, lampCenterHeight } from '../entities/AquariumWorld';
 import { DecorField } from '../entities/DecorField';
 import { Fish } from '../entities/Fish';
 import { FoodPellets } from '../entities/FoodPellets';
@@ -773,8 +773,7 @@ export class Game {
     this.world.setLampOn(this.lampOn);
     this.world.setLampBrightness(this.lampBrightness);
     if (this.lampLight) {
-      const tankHeight = this.state.activeTank.height;
-      this.lampLight.position.set(0, tankHeight + 2, 0);
+      this.lampLight.position.set(0, lampCenterHeight(this.state.activeTank) - 0.14, 0);
     }
     this.applyDayNight(getDayNightState(this.state.getSnapshot().elapsedSeconds));
     this.scene.add(this.world.group);
@@ -986,7 +985,7 @@ export class Game {
       this.aquariumLight.color.copy(NIGHT_SPOT).lerp(DAY_SPOT, daylight);
     }
     if (this.lampLight) {
-      const lampIntensity = this.lampOn ? this.lampBrightness * 90 : 0;
+      const lampIntensity = this.lampOn ? this.lampBrightness * 88 : 0;
       this.lampLight.intensity = lampIntensity;
     }
 
@@ -1049,8 +1048,7 @@ export class Game {
     this.scene.add(aquariumLight, aquariumLight.target);
 
     const lampLight = new THREE.SpotLight('#fff4d6', 0, 20, 0.95, 0.4, 1.2);
-    const tankHeight = this.state.activeTank.height;
-    lampLight.position.set(0, tankHeight + 2, 0);
+    lampLight.position.set(0, lampCenterHeight(this.state.activeTank) - 0.14, 0);
     lampLight.target.position.set(0, 0, 0);
     lampLight.castShadow = true;
     lampLight.shadow.mapSize.set(1024, 1024);

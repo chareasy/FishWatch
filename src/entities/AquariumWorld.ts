@@ -12,6 +12,14 @@ const POOR_WATER = new THREE.Color('#4a6650');
 const NIGHT_CAUSTIC = new THREE.Color('#6f9fb0');
 const DAY_CAUSTIC = new THREE.Color('#d8f0c8');
 /**
+ * Height of the light fixture's centre. Kept in one place so the fixture, its
+ * bracket and the spot light in Game all agree on where the lamp hangs.
+ */
+export function lampCenterHeight(tank: TankDefinition): number {
+  return tank.height + Math.max(0.72, tank.height * 0.26);
+}
+
+/**
  * Soft warm pool that always sits behind the aquarium. The sprite is
  * repositioned relative to the camera every frame so the backdrop light reads
  * from any orbit angle, and it can never occlude the tank.
@@ -450,11 +458,18 @@ export class AquariumWorld {
       color: '#fff8e7', emissive: '#fff4d6', emissiveIntensity: 0.8,
       roughness: 0.3, metalness: 0.1,
     }));
+    const armMaterial = this.own(new THREE.MeshStandardMaterial({
+      color: '#2f3734', roughness: 0.32, metalness: 0.85,
+    }));
+    const clampMaterial = this.own(new THREE.MeshStandardMaterial({
+      color: '#141917', roughness: 0.5, metalness: 0.55,
+    }));
 
     const lampWidth = this.tank.width * 0.85;
-    const lampDepth = this.tank.depth * 0.45;
+    const lampDepth = this.tank.depth * 0.42;
     const lampHeight = 0.18;
-    const lampY = this.tank.height + 0.15;
+    const lampY = lampCenterHeight(this.tank);
+    const bodyBottom = lampY - lampHeight / 2;
 
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(lampWidth, lampHeight, lampDepth),
@@ -469,21 +484,55 @@ export class AquariumWorld {
       new THREE.BoxGeometry(lampWidth * 0.92, 0.04, lampDepth * 0.85),
       bulbMaterial,
     );
-    bulb.position.y = lampY - lampHeight / 2 - 0.02;
+    bulb.position.y = bodyBottom - 0.02;
     lamp.add(bulb);
 
-    const mountMaterial = this.own(new THREE.MeshStandardMaterial({
-      color: '#1a1a1a', roughness: 0.5, metalness: 0.6,
-    }));
-    for (const x of [-lampWidth / 2 - 0.04, lampWidth / 2 + 0.04]) {
-      const mount = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.12, lampDepth * 0.6),
-        mountMaterial,
-      );
-      mount.position.set(x, lampY - 0.06, 0);
-      mount.castShadow = true;
-      lamp.add(mount);
-    }
+    // Clamp on the back rim; the arm below hangs the fixture off the aquarium
+    // instead of leaving it floating on the water surface.
+    const rimZ = this.tank.depth / 2;
+    const clampZ = -rimZ - 0.02;
+    const rodZ = -rimZ - 0.07;
+    const clamp = new THREE.Mesh(
+      new THREE.BoxGeometry(lampWidth * 0.3, 0.2, 0.26),
+      clampMaterial,
+    );
+    clamp.position.set(0, this.tank.height + 0.08, clampZ);
+    const knob = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.09, 16),
+      armMaterial,
+    );
+    knob.rotation.x = Math.PI / 2;
+    knob.position.set(0, this.tank.height + 0.08, clampZ - 0.15);
+    lamp.add(knob);
+    clamp.castShadow = true;
+    clamp.receiveShadow = true;
+    lamp.add(clamp);
+
+    // Single central arm: clamped to the back rim, it rises behind the tank and
+    // meets the rear face of the fixture, so the lamp visibly hangs off the rim.
+    const lampRearZ = -lampDepth / 2 - 0.02;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, this.tank.height + 0.02, rodZ),
+      new THREE.Vector3(0, this.tank.height + 0.62, rodZ),
+      new THREE.Vector3(0, lampY - 0.12, rodZ + 0.03),
+      new THREE.Vector3(0, lampY - 0.01, lampRearZ - 0.2),
+      new THREE.Vector3(0, lampY, lampRearZ - 0.01),
+    ], false, 'catmullrom', 0.28);
+    const arm = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 40, 0.075, 14, false),
+      armMaterial,
+    );
+    arm.castShadow = true;
+    arm.receiveShadow = true;
+    lamp.add(arm);
+
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.2, 0.07),
+      clampMaterial,
+    );
+    plate.position.set(0, lampY, lampRearZ + 0.03);
+    plate.castShadow = true;
+    lamp.add(plate);
 
     this.lampGroup = lamp;
     return lamp;
@@ -615,7 +664,7 @@ export class AquariumWorld {
   }
 
   private createLightShaft(): THREE.Mesh<THREE.ConeGeometry, THREE.ShaderMaterial> {
-    const height = this.tank.height + 0.2;
+    const height = lampCenterHeight(this.tank) - 0.14;
     const material = this.own(new THREE.ShaderMaterial({
       uniforms: {
         uStrength: { value: 0 },
@@ -657,7 +706,7 @@ export class AquariumWorld {
       new THREE.ConeGeometry(this.tank.width * 0.34, height, 32, 1, true),
       material,
     );
-    shaft.position.set(0, this.tank.height / 2 + 0.1, -0.04);
+    shaft.position.set(0, height / 2, -0.04);
     shaft.renderOrder = 6;
     shaft.visible = false;
     return shaft;
