@@ -31,7 +31,7 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: QualityPreset[] = [
   {
     id: 'eco', name: '节能', description: '关闭后期与实时阴影，限制像素比，适合长时间挂机与低功耗设备。',
-    maxDpr: 1, shadows: false, shadowMapSize: 256, exposure: 0.9, environmentIntensity: 0.4,
+    maxDpr: 1, shadows: false, shadowMapSize: 256, exposure: 0.74, environmentIntensity: 0.34,
     fogNear: 19, fogFar: 48, waterOpacity: 0.17, suspendedParticles: false,
     postProcessing: false, bloom: false, bloomStrength: 0, bloomRadius: 0, bloomThreshold: 1,
     antialias: 'none', vignette: 0, grain: 0, saturation: 1, contrast: 1,
@@ -39,7 +39,7 @@ export const QUALITY_PRESETS: QualityPreset[] = [
   },
   {
     id: 'balanced', name: '均衡', description: '动态水面、轻量后期与接触阴影，适合主流桌面和手机。',
-    maxDpr: 1.5, shadows: false, shadowMapSize: 512, exposure: 0.95, environmentIntensity: 0.48,
+    maxDpr: 1.5, shadows: false, shadowMapSize: 512, exposure: 0.78, environmentIntensity: 0.4,
     fogNear: 24, fogFar: 56, waterOpacity: 0.13, suspendedParticles: true,
     postProcessing: true, bloom: true, bloomStrength: 0.12, bloomRadius: 0.22, bloomThreshold: 0.97,
     antialias: 'fxaa', vignette: 0.12, grain: 0.002, saturation: 1.03, contrast: 1.02,
@@ -47,7 +47,7 @@ export const QUALITY_PRESETS: QualityPreset[] = [
   },
   {
     id: 'high', name: '高清', description: '更高分辨率、清晰阴影、SMAA 与更强光效，突出玻璃和鱼鳞细节。',
-    maxDpr: 1.75, shadows: true, shadowMapSize: 2048, exposure: 1.0, environmentIntensity: 0.58,
+    maxDpr: 1.75, shadows: true, shadowMapSize: 2048, exposure: 0.84, environmentIntensity: 0.48,
     fogNear: 27, fogFar: 61, waterOpacity: 0.1, suspendedParticles: true,
     postProcessing: true, bloom: true, bloomStrength: 0.16, bloomRadius: 0.24, bloomThreshold: 0.97,
     antialias: 'smaa', vignette: 0.15, grain: 0.003, saturation: 1.05, contrast: 1.04,
@@ -55,7 +55,7 @@ export const QUALITY_PRESETS: QualityPreset[] = [
   },
   {
     id: 'cinematic', name: '影院', description: '最高光影与环境反射质量，适合拍照模式与高性能桌面设备。',
-    maxDpr: 2, shadows: true, shadowMapSize: 2048, exposure: 1.06, environmentIntensity: 0.62,
+    maxDpr: 2, shadows: true, shadowMapSize: 2048, exposure: 0.9, environmentIntensity: 0.52,
     fogNear: 30, fogFar: 68, waterOpacity: 0.075, suspendedParticles: true,
     postProcessing: true, bloom: true, bloomStrength: 0.2, bloomRadius: 0.26, bloomThreshold: 0.95,
     antialias: 'smaa', vignette: 0.2, grain: 0.005, saturation: 1.07, contrast: 1.06,

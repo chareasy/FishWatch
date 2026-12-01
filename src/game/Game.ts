@@ -964,20 +964,20 @@ export class Game {
     const profile = AMBIENCE_PROFILES[this.ambience];
 
     if (this.hemisphereLight) {
-      this.hemisphereLight.intensity = 0.45 + daylight * 1.1;
+      this.hemisphereLight.intensity = 0.38 + daylight * 0.82;
       this.hemisphereLight.color.copy(NIGHT_SKY).lerp(DAY_SKY, daylight);
       this.hemisphereLight.groundColor.copy(NIGHT_GROUND).lerp(DAY_GROUND, daylight);
     }
     if (this.keyLight) {
-      this.keyLight.intensity = 0.18 + daylight * 2.4;
+      this.keyLight.intensity = 0.14 + daylight * 1.95;
       this.keyLight.color.copy(NIGHT_KEY).lerp(profile.keyColor, daylight).lerp(TWILIGHT_KEY, twilight * 0.4);
     }
     if (this.fillLight) {
-      this.fillLight.intensity = 0.28 + daylight * 0.62;
+      this.fillLight.intensity = 0.24 + daylight * 0.48;
       this.fillLight.color.copy(NIGHT_FILL).lerp(profile.fillColor, daylight);
     }
     if (this.bounceLight) {
-      this.bounceLight.intensity = 0.26 + daylight * 0.34;
+      this.bounceLight.intensity = 0.22 + daylight * 0.26;
     }
     if (this.aquariumLight) {
       const baseIntensity = 1 + daylight * 4.5;
@@ -989,7 +989,7 @@ export class Game {
       this.lampLight.intensity = lampIntensity;
     }
 
-    this.scene.backgroundIntensity = 0.4 + daylight * 0.5;
+    this.scene.backgroundIntensity = 0.34 + daylight * 0.4;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(NIGHT_BACKGROUND).lerp(DAY_BACKGROUND, daylight);
       this.scene.fog.near = this.qualityPreset.fogNear - 4 + daylight * 4;
@@ -1011,11 +1011,11 @@ export class Game {
   }
 
   private createLighting(): void {
-    const hemisphere = new THREE.HemisphereLight('#eef7ee', '#6f7a6b', 1.55);
+    const hemisphere = new THREE.HemisphereLight('#eef7ee', '#6f7a6b', 1.25);
     this.hemisphereLight = hemisphere;
     this.scene.add(hemisphere);
 
-    const keyLight = new THREE.DirectionalLight('#fff0d8', 2.55);
+    const keyLight = new THREE.DirectionalLight('#fff0d8', 2.1);
     keyLight.position.set(-4, 9, 6);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -1029,14 +1029,14 @@ export class Game {
     this.keyLight = keyLight;
     this.scene.add(keyLight);
 
-    const fill = new THREE.DirectionalLight('#c2dfe4', 0.9);
+    const fill = new THREE.DirectionalLight('#c2dfe4', 0.72);
     fill.position.set(5, 3, -4);
     this.fillLight = fill;
     this.scene.add(fill);
 
     // Low frontal bounce: lifts the cabinet face and the glass rim so the tank
     // reads as an object standing in a room rather than a cut-out in the dark.
-    const bounce = new THREE.DirectionalLight('#eef2e4', 0.6);
+    const bounce = new THREE.DirectionalLight('#eef2e4', 0.46);
     bounce.position.set(0, 2.2, 7);
     this.bounceLight = bounce;
     this.scene.add(bounce);

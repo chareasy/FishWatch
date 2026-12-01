@@ -41,30 +41,6 @@ function poolTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function backdropTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Canvas 2D is unavailable');
-  const gradient = context.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#a9bfaf');
-  gradient.addColorStop(0.45, '#8ba696');
-  gradient.addColorStop(1, '#6f8c7c');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, 256, 512);
-  const random = createSeededRandom(512);
-  for (let index = 0; index < 90; index += 1) {
-    context.fillStyle = `rgba(54,78,66,${0.02 + random() * 0.035})`;
-    context.beginPath();
-    context.arc(random() * 256, random() * 512, 2 + random() * 22, 0, Math.PI * 2);
-    context.fill();
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 export class AquariumWorld {
   readonly group = new THREE.Group();
 
@@ -76,7 +52,6 @@ export class AquariumWorld {
   private readonly bubbleSeeds: Array<{ x: number; y: number; z: number; speed: number; scale: number }> = [];
   private readonly transform = new THREE.Object3D();
   private readonly ownedMaterials: THREE.Material[] = [];
-  private readonly backdropMap = backdropTexture();
   private readonly poolMap = poolTexture();
   private pool: THREE.Sprite | null = null;
   private readonly poolTarget = new THREE.Vector3(0, 1.9, 0);
@@ -106,7 +81,6 @@ export class AquariumWorld {
     this.group.add(this.createRoomFloor());
     this.group.add(this.createFloorGlow());
     this.group.add(this.createCabinet());
-    this.group.add(this.createBackdrop());
     this.group.add(this.createTankFrame());
     this.group.add(this.createLamp());
     this.group.add(this.createSubstrate());
@@ -272,7 +246,6 @@ export class AquariumWorld {
 
   dispose(): void {
     disposeObject3D(this.group, false);
-    this.backdropMap.dispose();
     this.poolMap.dispose();
     for (const material of this.ownedMaterials) material.dispose();
   }
@@ -303,7 +276,7 @@ export class AquariumWorld {
   private createRoomFloor(): THREE.Mesh {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      this.own(new THREE.MeshStandardMaterial({ color: '#a29d8d', roughness: 0.82 })),
+      this.own(new THREE.MeshStandardMaterial({ color: '#9d9787', roughness: 0.82 })),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -1.08;
@@ -362,20 +335,6 @@ export class AquariumWorld {
     handle.position.set(this.tank.width * 0.32, -0.53, this.tank.depth / 2 + 0.215);
     cabinet.add(handle);
     return cabinet;
-  }
-
-  private createBackdrop(): THREE.Mesh {
-    const backdrop = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.tank.width - 0.08, this.tank.height),
-      this.own(new THREE.MeshStandardMaterial({
-        map: this.backdropMap,
-        color: '#ffffff',
-        roughness: 1,
-      })),
-    );
-    backdrop.position.set(0, this.tank.height / 2, -this.tank.depth / 2 + 0.015);
-    backdrop.receiveShadow = true;
-    return backdrop;
   }
 
   private createTankFrame(): THREE.Group {
